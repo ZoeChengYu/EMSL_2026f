@@ -91,6 +91,7 @@ chmod +x *.sh
 ./build_all.sh
 
 # 2. 一鍵載入所有驅動並建立裝置節點 (/dev/demo, /dev/spi_demo)
+sed -i 's/\r$//' setup_nodes.sh
 sudo ./setup_nodes.sh
 ```
 
