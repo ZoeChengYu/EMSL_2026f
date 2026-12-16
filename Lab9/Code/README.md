@@ -35,6 +35,7 @@
    ```bash
    # 在 TX2 上將 yolov8n-pose.onnx 轉為 FP16 engine
    chmod +x build_engine.sh
+   sed -i 's/\r$//' build_engine.sh
    ./build_engine.sh yolov8n-pose.onnx yolov8n-pose.engine
    ```
 
