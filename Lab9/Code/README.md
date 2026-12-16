@@ -13,9 +13,9 @@ CSI 或 USB 相機 → GStreamer → TensorRT YOLOv8n-Pose → 四關判定 → 
 |CLK、MISO、MOSI、CS|23、21、19、24|427、428、429、430|MCP3008 第 13、12、11、10 腳|
 |光敏分壓|MCP3008 CH0|軟體 SPI|分壓點接第 1 腳。VDD 與 VREF 接 3.3 V，AGND 與 DGND 接共地|
 
-## 2. 從 Mac 傳到 TX2
+## 2. 上傳到 TX2
 
-在 Mac 連接 USB 資料線，確認板子開機。以下假設帳號為 nvidia、USB 位址為 192.168.55.1。首次 SSH 請核對主機金鑰。已有專案時直接從 Code 的上一層執行傳輸。更新前先備份板上的同名檔案。
+連接 USB 資料線，確認板子開機。以下假設帳號為 nvidia、USB 位址為 192.168.55.1。首次 SSH 請核對主機金鑰。已有專案時直接從 Code 的上一層執行傳輸。更新前先備份板上的同名檔案。
 
 ```bash
 git clone --depth 1 --filter=blob:none --sparse https://github.com/ZoeChengYu/EMSL_2026f.git
