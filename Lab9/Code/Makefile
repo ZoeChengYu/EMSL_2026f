@@ -1,5 +1,5 @@
 CXX      ?= g++
-CXXFLAGS := -Wall -Wextra -O2 -std=c++11
+CXXFLAGS := -Wall -Wextra -O2 -std=c++14
 
 OPENCV   := $(shell pkg-config --exists opencv4 && echo opencv4 || echo opencv)
 PKG_CFGS := $(shell pkg-config --cflags gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0 freetype2 $(OPENCV))

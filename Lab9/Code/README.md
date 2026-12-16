@@ -47,6 +47,7 @@
 
 4. 載入核心驅動並執行：
    ```bash
+   sed -i 's/\r$//' setup_lab9.sh
    sudo ./setup_lab9.sh
    ./pose_game yolov8n-pose.engine
    # 若使用 CSI 鏡頭：
