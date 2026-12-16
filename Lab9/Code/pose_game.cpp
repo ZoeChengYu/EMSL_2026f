@@ -15,6 +15,7 @@
 #include <gst/video/video.h>
 #include <opencv2/core.hpp>
 #include <opencv2/highgui.hpp>
+#include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 
 #include <pthread.h>
@@ -37,6 +38,7 @@
 #include "yolo_pose.hpp"
 #include "cjk_text.hpp"
 #include "pose_judge.hpp"
+#include "game.hpp"
 
 namespace {
 
@@ -53,37 +55,13 @@ static const char *DEFAULT_CSI_PIPELINE =
     "videoconvert ! video/x-raw,format=BGR ! "
     "appsink name=frames max-buffers=1 drop=true sync=false";
 
-enum GamePhase {
-    PHASE_WAIT = 0,
-    PHASE_PLAYING = 1,
-    PHASE_CLEARED = 2
-};
-
-struct GameState {
-    GamePhase phase = PHASE_WAIT;
-    int level = 0;           // 0..3
-    int passed = 0;          // 0..4
-    int hold_ms = 0;         // 0..1500
-    unsigned int led_mask = 0;
-    uint32_t epoch = 0;
-
-    bool pose_ok = false;
-    int pose_level = 0;
-    uint32_t pose_epoch = 0;
-    long long pose_ts_ms = 0;
-    float progress = 0.0f;
-
-    int adc = 512;
-    bool is_dark = false;
-    float conf_thresh = 0.50f;
-    float kp_thresh = 0.35f;
-};
 
 struct AppConfig {
     std::string engine_path = "yolov8n-pose.engine";
     std::string pipeline = DEFAULT_USB_PIPELINE;
     int dark_thresh = 250;
     bool dark_high = false;
+    bool headless=false, evidence=false, smooth=false;
     bool auto_start = false;
 };
 
@@ -102,20 +80,6 @@ static sem_t g_hw_sem;
 
 static void on_signal(int) {
     g_running.store(0);
-}
-
-static void reset_game_locked(GameState &s) {
-    s.phase = PHASE_PLAYING;
-    s.level = 0;
-    s.passed = 0;
-    s.hold_ms = 0;
-    s.led_mask = 0;
-    s.epoch++;
-    s.pose_ok = false;
-    s.pose_level = 0;
-    s.pose_epoch = s.epoch;
-    s.pose_ts_ms = 0;
-    s.progress = 0.0f;
 }
 
 /* ===================================================================== */
@@ -252,25 +216,7 @@ static void *timer_thread(void *) {
         long long t = mono_ms();
 
         pthread_mutex_lock(&g_state_mtx);
-        GameState &s = g_state;
-        if (s.phase == PHASE_PLAYING) {
-            bool valid = s.pose_ok &&
-                         s.pose_level == s.level &&
-                         s.pose_epoch == s.epoch &&
-                         (t - s.pose_ts_ms <= 400);
-            s.hold_ms = valid ? (s.hold_ms + dt_ms) : 0;
-            if (s.hold_ms >= 1500) {
-                s.led_mask |= (1u << s.level);
-                s.passed++;
-                s.hold_ms = 0;
-                if (s.passed >= 4) {
-                    s.phase = PHASE_CLEARED;
-                } else {
-                    s.level++;
-                }
-                notify = true;
-            }
-        }
+        notify = advance_locked(g_state, t);
         pthread_mutex_unlock(&g_state_mtx);
 
         if (notify) {
@@ -456,7 +402,10 @@ static void parse_args(int argc, char **argv, AppConfig &cfg) {
     }
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
-        if (a == "--csi") {
+        if (a == "--smooth") cfg.smooth=true;
+        else if (a == "--headless") cfg.headless=true;
+        else if (a == "--evidence") cfg.evidence=true;
+        else if (a == "--csi") {
             cfg.pipeline = DEFAULT_CSI_PIPELINE;
         } else if (a == "--usb") {
             cfg.pipeline = DEFAULT_USB_PIPELINE;
@@ -497,7 +446,7 @@ int main(int argc, char **argv) {
     }
 
     CjkText txt;
-    txt.init();
+    if (!txt.init()) { fprintf(stderr,"Missing or corrupt ui.bin\n"); return 1; }
 
     sem_init(&g_frame_sem, 0, 0);
     sem_init(&g_hw_sem, 0, 0);
@@ -533,7 +482,7 @@ int main(int argc, char **argv) {
         pthread_mutex_unlock(&g_frame_mtx);
 
         if (frame.empty()) {
-            int key = cv::waitKey(10) & 0xFF;
+            int key = cfg.headless ? -1 : cv::waitKey(10) & 0xFF;
             if (key == 'q' || key == 'Q' || key == 27) {
                 g_running.store(0);
                 break;
@@ -550,19 +499,33 @@ int main(int argc, char **argv) {
         Person person;
         bool found = detector.infer(frame, snap.conf_thresh, person);
 
+        // Smooth only trusted observations. Never substitute a missing joint.
+        static Skeleton prev{};
+        static long long previous_ms=0;
+        static uint32_t previous_epoch=0;
+        long long sample_ms=mono_ms();
+        if(cfg.smooth && found && previous_epoch==snap.epoch && sample_ms-previous_ms<150){
+            for(int i=0;i<NUM_KPT;++i){
+                Keypoint &a=person.kp[i];
+                const Keypoint &b=prev.kp[i];
+                if(a.conf>=snap.kp_thresh && b.conf>=snap.kp_thresh &&
+                   std::hypot(a.x-b.x,a.y-b.y)<40){
+                    a.x=.35f*a.x+.65f*b.x;
+                    a.y=.35f*a.y+.65f*b.y;
+                }
+            }
+        }
+        previous_ms=found?sample_ms:0;
+        previous_epoch=snap.epoch;
+        if(found) prev=person;
         if (snap.phase == PHASE_PLAYING) {
             float progress = 0.0f;
             bool ok = found && judge_pose(snap.level, person, snap.kp_thresh, progress);
+            if(!ok) progress=std::min(progress,.99f);
             long long now_ms = mono_ms();
 
             pthread_mutex_lock(&g_state_mtx);
-            if (g_state.epoch == snap.epoch && g_state.level == snap.level) {
-                g_state.pose_ok = ok;
-                g_state.pose_level = snap.level;
-                g_state.pose_epoch = snap.epoch;
-                g_state.pose_ts_ms = now_ms;
-                g_state.progress = progress;
-            }
+            observe_locked(g_state, snap, ok, progress, now_ms);
             snap = g_state;
             pthread_mutex_unlock(&g_state_mtx);
         } else {
@@ -598,9 +561,32 @@ int main(int argc, char **argv) {
         }
 
         draw_ui(disp, txt, snap, found, detector.last_ms(), fps);
-        cv::imshow("Pose Challenge", disp);
+        if (!cfg.headless) cv::imshow("Pose Challenge", disp);
+        static long long preview=0, logtime=0;
+        static unsigned captured=0;
+        long long now=mono_ms();
+        if (cfg.headless && now-preview>=90) {
+            preview=now;
+            cv::imwrite("next.jpg",disp,{cv::IMWRITE_JPEG_QUALITY,80});
+            std::rename("next.jpg","live.jpg");
+        }
+        if (cfg.evidence) {
+            int slot=snap.phase==PHASE_CLEARED ? 5 :
+                snap.hold_ms>=1200 ? snap.level+1 : snap.is_dark ? 6 : 0;
+            if(slot && !(captured & (1u<<slot))){
+                if(cv::imwrite("stage"+std::to_string(slot)+".jpg",disp))
+                    captured|=1u<<slot;
+            }
+        }
+        if(now-logtime>=1000){
+            logtime=now;
+            printf("epoch=%u passed=%d mask=%u hold=%d progress=%.2f ADC=%d dark=%d found=%d infer=%.1f FPS=%.1f\n",
+                snap.epoch,snap.passed,snap.led_mask,snap.hold_ms,snap.progress,snap.adc,
+                snap.is_dark,found,detector.last_ms(),fps);
+            fflush(stdout);
+        }
 
-        int key = cv::waitKey(1) & 0xFF;
+        int key = cfg.headless ? -1 : cv::waitKey(1) & 0xFF;
         if (key == 'q' || key == 'Q' || key == 27) {
             g_running.store(0);
             break;
@@ -620,7 +606,8 @@ int main(int argc, char **argv) {
     pthread_join(th_tmr, nullptr);
     pthread_join(th_hw, nullptr);
 
-    cv::destroyAllWindows();
+    if(!cfg.headless) cv::destroyAllWindows();
+    else std::remove("live.jpg");
     sem_destroy(&g_frame_sem);
     sem_destroy(&g_hw_sem);
     std::printf("[pose_game] Cleanly exited.\n");

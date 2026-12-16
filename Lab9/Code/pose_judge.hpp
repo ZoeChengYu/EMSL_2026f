@@ -4,7 +4,7 @@
 #ifndef POSE_JUDGE_HPP
 #define POSE_JUDGE_HPP
 
-#include "yolo_pose.hpp"
+#include "points.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -68,7 +68,7 @@ static inline float torso_scale(const Keypoint *k, float kt) {
     return (d >= 15.0f) ? d : -1.0f;
 }
 
-static inline bool judge_pose(int level, const Person &p, float kt, float &progress) {
+static inline bool judge_pose(int level, const Skeleton &p, float kt, float &progress) {
     const Keypoint *k = p.kp;
     progress = 0.0f;
 
@@ -81,11 +81,11 @@ static inline bool judge_pose(int level, const Person &p, float kt, float &progr
         float elL = joint_angle(k[L_SHO], k[L_ELB], k[L_WRI]);
         float elR = joint_angle(k[R_SHO], k[R_ELB], k[R_WRI]);
 
-        float pL = 0.7f * ramp(upL, 60.0f, 150.0f) + 0.3f * ramp(elL, 100.0f, 140.0f);
-        float pR = 0.7f * ramp(upR, 60.0f, 150.0f) + 0.3f * ramp(elR, 100.0f, 140.0f);
+        float pL = 0.7f * ramp(upL, 60.0f, 140.0f) + 0.3f * ramp(elL, 100.0f, 140.0f);
+        float pR = 0.7f * ramp(upR, 60.0f, 140.0f) + 0.3f * ramp(elR, 100.0f, 140.0f);
         progress = std::min(pL, pR);
 
-        return upL >= 150.0f && upR >= 150.0f &&
+        return upL >= 140.0f && upR >= 140.0f &&
                elL >= 140.0f && elR >= 140.0f &&
                k[L_WRI].y < k[L_SHO].y &&
                k[R_WRI].y < k[R_SHO].y;
@@ -145,7 +145,7 @@ static inline bool judge_pose(int level, const Person &p, float kt, float &progr
         float hip_drop = ((k[L_KNE].y + k[R_KNE].y) - (k[L_HIP].y + k[R_HIP].y)) * 0.5f / scale;
 
         progress = ramp(170.0f - (kL + kR) * 0.5f, 0.0f, 65.0f);
-        return kL <= 105.0f && kR <= 105.0f && hip_drop < 0.6f;
+        return kL > 0 && kR > 0 && kL <= 105.0f && kR <= 105.0f && hip_drop < 0.6f;
     }
 
     return false;

@@ -9,7 +9,5 @@ if [ ! -f "$ONNX" ]; then
     exit 1
 fi
 
-sudo nvpmodel -m 0
-sudo jetson_clocks
 /usr/src/tensorrt/bin/trtexec --onnx="$ONNX" --saveEngine="$ENGINE" --fp16 --workspace=1024
 echo "Generated $ENGINE"
