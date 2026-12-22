@@ -12,16 +12,16 @@ echo "== LED driver (demo.ko -> /dev/demo) =="
 lsmod | grep -q "^demo " || insmod "$D/led_driver/demo.ko" || exit 1
 MAJ=$(awk '$2=="demo" {print $1}' /proc/devices)
 [ -e /dev/demo ] || mknod /dev/demo c "$MAJ" 0
-chmod 666 /dev/demo
+chown "${SUDO_USER:-root}" /dev/demo
 
 echo "== ADC driver (spi_demo.ko -> /dev/spi_demo) =="
 lsmod | grep -q "^spi_demo " || insmod "$D/adc_driver/spi_demo.ko" channel=0 || exit 1
 MAJ=$(awk '$2=="spi_demo" {print $1}' /proc/devices)
 [ -e /dev/spi_demo ] || mknod /dev/spi_demo c "$MAJ" 0
-chmod 666 /dev/spi_demo
+chown "${SUDO_USER:-root}" /dev/spi_demo
 
 echo "== Button driver (button_dev.ko -> /dev/button) =="
 lsmod | grep -q "^button_dev " || insmod "$D/button_driver/button_dev.ko" || exit 1
-chmod 666 /dev/button 2>/dev/null
+chown "${SUDO_USER:-root}" /dev/button 2>/dev/null
 
 ls -l /dev/demo /dev/spi_demo /dev/button
