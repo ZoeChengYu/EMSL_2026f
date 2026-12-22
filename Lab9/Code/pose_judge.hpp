@@ -47,7 +47,10 @@ static inline float joint_angle(const Keypoint &a, const Keypoint &b, const Keyp
 
 /* Angle from straight-down vector: 0 deg = down, 90 deg = horizontal, 180 deg = up */
 static inline float angle_from_down(const Keypoint &from, const Keypoint &to) {
-    Keypoint below{from.x, from.y + 100.0f, 1.0f};
+    Keypoint below;
+    below.x = from.x;
+    below.y = from.y + 100.0f;
+    below.conf = 1.0f;
     return joint_angle(below, from, to);
 }
 
