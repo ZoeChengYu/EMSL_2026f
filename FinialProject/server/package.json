@@ -1,0 +1,12 @@
+{
+  "name": "alpha-smart-home-server",
+  "version": "1.0.0",
+  "description": "Remote Dual-Person Authorization Server for Alpha Smart Home Final Project",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2"
+  }
+}

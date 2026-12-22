@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>阿爾法智慧宅 - 遠端協同授權中心</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --green: #22c55e;
+      --yellow: #eab308;
+      --blue: #3b82f6;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); display: flex; justify-content: center; }
+    .container { width: 100%; max-width: 460px; }
+    h1 { font-size: 1.3rem; margin: 0 0 4px; }
+    .sub { color: var(--muted); font-size: 0.85rem; margin-bottom: 16px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
+    .badge-wait { background: rgba(234,179,8,0.2); color: var(--yellow); border: 1px solid var(--yellow); }
+    .badge-ok { background: rgba(34,197,94,0.2); color: var(--green); border: 1px solid var(--green); }
+    .badge-idle { background: rgba(148,163,184,0.15); color: var(--muted); border: 1px solid var(--border); }
+    .badge-err { background: rgba(239,68,68,0.2); color: var(--red); border: 1px solid var(--red); }
+    .btn-row { display: flex; gap: 10px; margin-top: 14px; }
+    button { flex: 1; padding: 14px; border: none; border-radius: 10px; font-size: 1rem; font-weight: 700; cursor: pointer; transition: opacity 0.15s; }
+    button:active { opacity: 0.8; }
+    .btn-auth { background: var(--green); color: #052e16; }
+    .btn-deny { background: var(--red); color: #fff; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+    .stat { background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+    .stat-label { font-size: 0.75rem; color: var(--muted); }
+    .stat-val { font-size: 1.05rem; font-weight: 700; margin-top: 4px; }
+    .leds { display: flex; gap: 10px; margin-top: 10px; }
+    .led { flex: 1; text-align: center; padding: 8px 4px; border-radius: 8px; background: #0f172a; border: 1px solid var(--border); font-size: 0.8rem; }
+    .led-on-0 { border-color: var(--green); color: var(--green); box-shadow: 0 0 8px rgba(34,197,94,0.4); }
+    .led-on-1 { border-color: var(--yellow); color: var(--yellow); box-shadow: 0 0 8px rgba(234,179,8,0.4); }
+    .led-on-2 { border-color: var(--blue); color: var(--blue); box-shadow: 0 0 8px rgba(59,130,246,0.4); }
+    .led-on-3 { border-color: var(--red); color: var(--red); box-shadow: 0 0 8px rgba(239,68,68,0.4); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>阿爾法智慧宅 · 夜幕守護計畫</h1>
+    <div class="sub">最高機密智慧保險室 — 雙人協同遠端授權終端</div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>雙重驗證授權狀態</strong>
+        <span id="authBadge" class="badge badge-idle">待機中</span>
+      </div>
+      <p id="authMsg" style="color:var(--muted); font-size:0.9rem; margin:10px 0 0;">
+        目前沒有待授權的保險室解鎖請求。
+      </p>
+      <div class="btn-row">
+        <button class="btn-auth" onclick="sendAction('/api/auth/authorize')">Authorize (授權解鎖)</button>
+        <button class="btn-deny" onclick="sendAction('/api/auth/deny')">Deny (拒絕)</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <strong>即時居家感測與安全狀態</strong>
+      <div class="grid">
+        <div class="stat">
+          <div class="stat-label">情境模式</div>
+          <div id="sysMode" class="stat-val">--</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">保險室門鎖</div>
+          <div id="vaultState" class="stat-val">--</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">光敏電阻 (MCP3008)</div>
+          <div id="adcVal" class="stat-val">--</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">AI 視覺辨識</div>
+          <div id="aiState" class="stat-val">--</div>
+        </div>
+      </div>
+
+      <div class="leds">
+        <div id="led0" class="led">LED1 綠</div>
+        <div id="led1" class="led">LED2 黃</div>
+        <div id="led2" class="led">LED3 藍</div>
+        <div id="led3" class="led">LED4 紅</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function sendAction(url) {
+      try {
+        await fetch(url, { method: "POST" });
+        await refresh();
+      } catch (e) {
+        alert("連線失敗: " + e);
+      }
+    }
+
+    async function refresh() {
+      try {
+        const res = await fetch("/api/system/status");
+        const data = await res.json();
+        const a = data.auth || {};
+        const s = data.system || {};
+
+        const badge = document.getElementById("authBadge");
+        const msg = document.getElementById("authMsg");
+        if (a.authorized) {
+          badge.className = "badge badge-ok";
+          badge.textContent = "已授權 (Authorized)";
+          msg.textContent = "您已按下 Authorize，中控台正在執行底層 ioctl 解鎖程序。";
+        } else if (a.pending) {
+          badge.className = "badge badge-wait";
+          badge.textContent = "等待授權中";
+          msg.textContent = "客廳中控台已輸入正確密碼，請點擊下方 Authorize 按鈕完成雙重驗證！";
+        } else if (a.denied) {
+          badge.className = "badge badge-err";
+          badge.textContent = "已拒絕";
+          msg.textContent = "您已拒絕本次保險室解鎖請求。";
+        } else {
+          badge.className = "badge badge-idle";
+          badge.textContent = "待機中";
+          msg.textContent = "目前沒有待授權的保險室解鎖請求。";
+        }
+
+        document.getElementById("sysMode").textContent = s.mode || "--";
+        document.getElementById("vaultState").textContent = s.vaultLocked ? "上鎖 (LOCKED)" : "已解鎖 (UNLOCKED)";
+        document.getElementById("adcVal").textContent = `${s.adcValue ?? "--"} (${s.nightMode ? "夜間" : "日間"})`;
+        document.getElementById("aiState").textContent =
+          (s.aiMotionDetected ? "⚠ 動態闖入 " : "無異常 ") +
+          (s.aiBadgeDetected ? "✔ 識別證符合" : "✖ 未見識別證");
+
+        const leds = s.leds || [false, false, false, false];
+        for (let i = 0; i < 4; i++) {
+          const el = document.getElementById("led" + i);
+          el.className = leds[i] ? `led led-on-${i}` : "led";
+        }
+      } catch (e) {
+        // ignore transient network errors
+      }
+    }
+
+    refresh();
+    setInterval(refresh, 800);
+  </script>
+</body>
+</html>
