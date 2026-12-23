@@ -19,3 +19,12 @@ sudo chmod 666 /dev/demo
 # 3. 確認節點已成功建立
 ls -l /dev/demo
 ```
+
+WiFi LINK
+```bash
+sudo nmcli device status
+nmcli device wifi rescan
+nmcli device wifi list
+nmcli device wifi connect "wifi name" password "wifi password"
+hostname -I
+```
