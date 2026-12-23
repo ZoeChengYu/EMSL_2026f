@@ -33,6 +33,7 @@
 #include <linux/string.h>
 #include <linux/mutex.h>
 #include <linux/time.h>
+#include <linux/timekeeping.h>
 
 #include "smart_home_ioctl.h"
 

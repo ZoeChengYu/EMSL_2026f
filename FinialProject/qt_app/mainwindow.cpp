@@ -358,6 +358,15 @@ void MainWindow::onUiTick() {
         for (int i = 0; i < 4; ++i) leds[i] = state_.led_physical[i];
     }
 
+    // Auto-refresh Black Box System Log when vault_state changes
+    static VaultAuthState last_vstate = VaultAuthState::LOCKED;
+    if (vstate != last_vstate) {
+        last_vstate = vstate;
+        if (vstate == VaultAuthState::UNLOCKED || vstate == VaultAuthState::DENIED) {
+            onRefreshBlackBox();
+        }
+    }
+
     // Header indicators
     lbl_drv_status_->setText(
         QString("驅動: %1 | ADC: %2")
