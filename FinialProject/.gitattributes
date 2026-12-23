@@ -1,0 +1,3 @@
+# 在 Windows 上也使用 LF 換行，否則腳本傳到 TX2 會無法執行
+* text=auto eol=lf
+*.onnx binary

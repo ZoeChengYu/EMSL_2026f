@@ -11,6 +11,7 @@ int main(int argc, char* argv[]) {
     std::signal(SIGPIPE, SIG_IGN); // 伺服器斷線時不要讓程式跟著結束
 
     QApplication app(argc, argv);
+    app.setStyle("Fusion"); // 每台電腦看起來都一樣
     HomeState home;
     Hardware hw;
 

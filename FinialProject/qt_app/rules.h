@@ -13,7 +13,7 @@ struct AiResult {
     bool yolo_ok = false;   // YOLO 模型已載入
     bool motion = false;    // 有異常動態
     bool person = false;    // 看到人
-    bool badge = false;     // 這個人身上有合法顏色的識別證
+    bool badge = false;     // 這個人胸前有合法顏色的識別證
     long long time_ms = 0;  // 這張畫面的時間
 };
 
@@ -51,6 +51,6 @@ inline std::string aiProblem(const AiResult& ai, long long now) {
     if (!ai.yolo_ok) return "YOLO 模型未載入";
     if (ai.motion) return "偵測到異常動態";
     if (!ai.person) return "還沒看到人";
-    if (!ai.badge) return "還沒看到合法識別證";
+    if (!ai.badge) return "胸前還沒有合法識別證";
     return "";
 }

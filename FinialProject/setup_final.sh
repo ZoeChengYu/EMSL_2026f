@@ -12,15 +12,22 @@ echo "=== 2/4 載入驅動程式 ==="
 for module in demo smart_home_drv spi_demo; do
     sudo rmmod "$module" 2>/dev/null || true
 done
+
+# 先刪掉舊的裝置檔，否則會指到已經不存在的驅動程式
+sudo rm -f /dev/smart_home /dev/spi_demo
 sudo insmod drivers/smart_home_drv.ko "$@"
 sudo insmod drivers/adc_driver/spi_demo.ko channel=0
 
 # /dev/smart_home 會自動建立，/dev/spi_demo 要自己建立
-sudo rm -f /dev/spi_demo
 sudo mknod -m 666 /dev/spi_demo c "$(awk '$2 == "spi_demo" { print $1 }' /proc/devices)" 0
 sudo chmod 666 /dev/smart_home
 
 echo "=== 3/4 準備 YOLO 模型 ==="
+LAB9=~/Lab09_08/Code/yolov8n-pose
+if [ ! -s models/yolov8n-pose.engine ] && [ -s $LAB9.engine ] && cmp -s $LAB9.onnx models/yolov8n-pose.onnx; then
+    echo "直接使用這塊板子上 Lab9 轉換好的模型"
+    cp $LAB9.engine models/
+fi
 if [ ! -s models/yolov8n-pose.engine ]; then
     echo "第一次執行要轉換模型，需要幾分鐘"
     /usr/src/tensorrt/bin/trtexec --onnx=models/yolov8n-pose.onnx \
