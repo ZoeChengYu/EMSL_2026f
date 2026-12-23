@@ -1,41 +1,42 @@
 #!/bin/bash
-# setup_final.sh - Build and load Kernel Drivers + create /dev nodes on Jetson TX2
+# setup_final.sh - 在 Jetson TX2 上編譯並載入驅動程式，再編譯 Qt 中控台
+# 驅動程式的參數可以接在後面，例如：./setup_final.sh vault_pwd=1234 buzzer_active_low=1
 set -e
+cd "$(dirname "$0")"
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+echo "=== 1/4 編譯驅動程式 ==="
+make -C drivers
 
-echo "=== [1/4] Building Kernel Drivers ==="
-make -C "${SCRIPT_DIR}/drivers"
+echo "=== 2/4 載入驅動程式 ==="
+# Lab9 的 demo.ko 使用相同的 LED 腳位，要先卸載
+for module in demo smart_home_drv spi_demo; do
+    sudo rmmod "$module" 2>/dev/null || true
+done
+sudo insmod drivers/smart_home_drv.ko "$@"
+sudo insmod drivers/adc_driver/spi_demo.ko channel=0
 
-echo "=== [2/4] Loading smart_home_drv.ko & spi_demo.ko ==="
-sudo rmmod smart_home_drv 2>/dev/null || true
-sudo rmmod spi_demo 2>/dev/null || true
+# /dev/smart_home 會自動建立，/dev/spi_demo 要自己建立
+sudo rm -f /dev/spi_demo
+sudo mknod -m 666 /dev/spi_demo c "$(awk '$2 == "spi_demo" { print $1 }' /proc/devices)" 0
+sudo chmod 666 /dev/smart_home
 
-sudo insmod "${SCRIPT_DIR}/drivers/smart_home_drv.ko"
-sudo insmod "${SCRIPT_DIR}/drivers/adc_driver/spi_demo.ko" channel=0
-
-echo "=== [3/4] Creating /dev/smart_home and /dev/spi_demo ==="
-SMART_MAJOR=$(awk '$2=="smart_home" {print $1}' /proc/devices)
-SPI_MAJOR=$(awk '$2=="spi_demo" {print $1}' /proc/devices)
-
-if [ -z "$SMART_MAJOR" ] || [ -z "$SPI_MAJOR" ]; then
-    echo "Error: failed to find major numbers in /proc/devices"
-    exit 1
+echo "=== 3/4 準備 YOLO 模型 ==="
+if [ ! -s models/yolov8n-pose.engine ]; then
+    echo "第一次執行要轉換模型，需要幾分鐘"
+    /usr/src/tensorrt/bin/trtexec --onnx=models/yolov8n-pose.onnx \
+        --saveEngine=models/yolov8n-pose.engine --fp16 --workspace=1024
 fi
 
-sudo rm -f /dev/smart_home /dev/spi_demo
-sudo mknod /dev/smart_home c "$SMART_MAJOR" 0
-sudo mknod /dev/spi_demo c "$SPI_MAJOR" 0
-sudo chmod 666 /dev/smart_home /dev/spi_demo
+echo "=== 4/4 編譯 Qt 中控台 ==="
+mkdir -p qt_app/build
+(cd qt_app/build && cmake .. && make -j4)
 
-echo "=== [4/4] Building Qt Application ==="
-mkdir -p "${SCRIPT_DIR}/qt_app/build"
-cd "${SCRIPT_DIR}/qt_app/build"
-cmake ..
-make -j4
+if [ -z "$(fc-list :lang=zh-tw)" ]; then
+    echo "注意：系統沒有中文字型，請執行 sudo apt install fonts-noto-cjk"
+fi
 
-echo ""
-echo "Setup complete!"
-echo "  1. Start remote auth server: cd ${SCRIPT_DIR}/server && npm install && node server.js"
-echo "  2. Start Qt Console:         ${SCRIPT_DIR}/qt_app/build/alpha_smart_home"
-echo "  3. Or run CLI driver test:   ${SCRIPT_DIR}/qt_app/build/test_cli"
+echo
+echo "完成，請依序執行："
+echo "  node server/server.js            手機伺服器"
+echo "  ./qt_app/build/alpha_smart_home  中控台"
+echo "  ./qt_app/build/test_driver       硬體測試（請先關閉中控台）"

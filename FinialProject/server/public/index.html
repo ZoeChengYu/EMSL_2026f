@@ -1,154 +1,263 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>阿爾法智慧宅 - 遠端協同授權中心</title>
-  <style>
-    :root {
-      --bg: #0f172a;
-      --card: #1e293b;
-      --border: #334155;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --green: #22c55e;
-      --yellow: #eab308;
-      --blue: #3b82f6;
-      --red: #ef4444;
-    }
-    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); display: flex; justify-content: center; }
-    .container { width: 100%; max-width: 460px; }
-    h1 { font-size: 1.3rem; margin: 0 0 4px; }
-    .sub { color: var(--muted); font-size: 0.85rem; margin-bottom: 16px; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
-    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
-    .badge-wait { background: rgba(234,179,8,0.2); color: var(--yellow); border: 1px solid var(--yellow); }
-    .badge-ok { background: rgba(34,197,94,0.2); color: var(--green); border: 1px solid var(--green); }
-    .badge-idle { background: rgba(148,163,184,0.15); color: var(--muted); border: 1px solid var(--border); }
-    .badge-err { background: rgba(239,68,68,0.2); color: var(--red); border: 1px solid var(--red); }
-    .btn-row { display: flex; gap: 10px; margin-top: 14px; }
-    button { flex: 1; padding: 14px; border: none; border-radius: 10px; font-size: 1rem; font-weight: 700; cursor: pointer; transition: opacity 0.15s; }
-    button:active { opacity: 0.8; }
-    .btn-auth { background: var(--green); color: #052e16; }
-    .btn-deny { background: var(--red); color: #fff; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
-    .stat { background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
-    .stat-label { font-size: 0.75rem; color: var(--muted); }
-    .stat-val { font-size: 1.05rem; font-weight: 700; margin-top: 4px; }
-    .leds { display: flex; gap: 10px; margin-top: 10px; }
-    .led { flex: 1; text-align: center; padding: 8px 4px; border-radius: 8px; background: #0f172a; border: 1px solid var(--border); font-size: 0.8rem; }
-    .led-on-0 { border-color: var(--green); color: var(--green); box-shadow: 0 0 8px rgba(34,197,94,0.4); }
-    .led-on-1 { border-color: var(--yellow); color: var(--yellow); box-shadow: 0 0 8px rgba(234,179,8,0.4); }
-    .led-on-2 { border-color: var(--blue); color: var(--blue); box-shadow: 0 0 8px rgba(59,130,246,0.4); }
-    .led-on-3 { border-color: var(--red); color: var(--red); box-shadow: 0 0 8px rgba(239,68,68,0.4); }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>阿爾法智慧宅</title>
+<style>
+  /* 白天與晚上兩組顏色，天黑時 body 會加上 night */
+  body {
+    --bg: #E6EBF2; --card: #FFFFFF; --field: #EEF1F6; --line: #D5DCE8;
+    --ink: #1B2340; --sub: #59627F; --off: #A3ABBF;
+    --sky1: #A9CBE8; --sky2: #D6E4EE; --sky3: #FBE8CF;
+    --hill: #B4CAD2; --ground: #93B49A; --trunk: #7A6A5C; --tree: #6E9C80;
+    --wall: #FCFAF5; --side: #E9E3D8; --roof: #2A3358; --glass: #A8C6D8; --door: #C9772B;
+  }
+  body.night {
+    --bg: #12172B; --card: #1D2442; --field: #2A3258; --line: #3A4474;
+    --ink: #EEF1F8; --sub: #A6B0D0; --off: #66709A;
+    --sky1: #0F1533; --sky2: #2C3166; --sky3: #7A5078;
+    --hill: #262C5A; --ground: #182042; --trunk: #141A38; --tree: #1E2850;
+    --wall: #3B437A; --side: #2F376A; --roof: #0E1430; --glass: #1B2350; --door: #8F4F22;
+  }
+  body.lamps { --glass: #FFCB66; }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0 auto; max-width: 520px; min-height: 100vh;
+    padding-bottom: calc(24px + env(safe-area-inset-bottom));
+    background: var(--bg); color: var(--ink);
+    font: 16px/1.5 "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+    transition: background 1s, color 1s;
+  }
+
+  /* 房子 */
+  header { position: relative; }
+  header h1 { position: absolute; top: 48px; left: 20px; right: 20px; margin: 0; font-size: 25px; line-height: 1.35; }
+  #online {
+    position: absolute; top: 16px; left: 20px; padding: 3px 12px; border-radius: 14px;
+    background: #A3352C; color: #FFFFFF; font-size: 13px;
+  }
+  .online #online { background: #2B7A51; }
+  svg { display: block; width: 100%; height: 300px; }
+  svg * { transition: fill 1s, stop-color 1s, opacity 1s, transform 1s; }
+  .stars, .moon, .glow, .light { opacity: 0; }
+  .night .stars, .night .moon { opacity: 1; }
+  .moon { transform: translateY(215px); }
+  .night .moon { transform: none; }
+  .night .sun { transform: translateY(230px); }
+  .night.lamps .glow { opacity: .45; }
+  .leaf { transform-origin: 490px 241px; }
+  .door-open .leaf { transform: scaleX(.12) skewY(-6deg); }
+  .door-open .light { opacity: .55; }
+  .alert { opacity: 0; }
+  .alarm .alert { animation: flash 1s infinite alternate ease-in-out; }
+  @keyframes flash { to { opacity: .6; } }
+
+  /* 卡片與按鈕 */
+  main { display: grid; gap: 12px; padding: 0 14px; margin-top: -18px; position: relative; }
+  section { padding: 16px; border-radius: 18px; background: var(--card); transition: background 1s; }
+  h2 { margin: 0 0 12px; font-size: 18px; }
+  .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .row.two { grid-template-columns: 1fr 1fr; }
+  .sensor { font-size: 13px; color: var(--sub); }
+  .sensor b { display: block; font-size: 27px; line-height: 1.3; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .step { padding-top: 7px; border-top: 5px solid var(--line); text-align: center; font-size: 14px; color: var(--sub); }
+  .step.now { border-color: #F5A524; color: var(--ink); font-weight: 700; }
+  .step.done { border-color: #3B6FE0; color: var(--ink); font-weight: 700; }
+  button {
+    min-height: 50px; border: 0; border-radius: 13px; background: var(--field); color: var(--ink);
+    font: inherit; font-weight: 700; cursor: pointer; touch-action: manipulation;
+  }
+  button:active { transform: scale(.97); }
+  button:focus-visible { outline: 3px solid #F5A524; outline-offset: 2px; }
+  button:disabled { color: var(--off); cursor: default; transform: none; }
+  button.on { background: var(--ink); color: var(--card); }
+  button.on:disabled { background: var(--off); }
+  #alarm { min-height: 56px; border-radius: 18px; background: var(--card); }
+  #alarm.danger { background: #D23F35; color: #FFFFFF; }
+
+  /* 授權通知 */
+  #ask { position: fixed; inset: 0; display: none; align-items: flex-end; justify-content: center; background: rgba(10, 14, 32, .62); }
+  .asking #ask { display: flex; }
+  #ask div {
+    width: 100%; max-width: 520px; padding: 26px 20px calc(24px + env(safe-area-inset-bottom));
+    border-radius: 24px 24px 0 0; background: var(--card); animation: rise .3s ease-out;
+  }
+  @keyframes rise { from { transform: translateY(100%); } }
+  #ask h2 { margin: 0; font-size: 23px; }
+  #ask p { margin: 6px 0 20px; color: var(--sub); }
+  #ask button { width: 100%; min-height: 58px; font-size: 18px; }
+  #ask .yes { margin-bottom: 10px; background: #F5A524; color: #1B2340; }
+
+  @media (prefers-reduced-motion: reduce) { *, svg * { transition: none !important; animation-duration: 3s !important; } }
+</style>
 </head>
 <body>
-  <div class="container">
-    <h1>阿爾法智慧宅 · 夜幕守護計畫</h1>
-    <div class="sub">最高機密智慧保險室 — 雙人協同遠端授權終端</div>
 
-    <div class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <strong>雙重驗證授權狀態</strong>
-        <span id="authBadge" class="badge badge-idle">待機中</span>
-      </div>
-      <p id="authMsg" style="color:var(--muted); font-size:0.9rem; margin:10px 0 0;">
-        目前沒有待授權的保險室解鎖請求。
-      </p>
-      <div class="btn-row">
-        <button class="btn-auth" onclick="sendAction('/api/auth/authorize')">Authorize (授權解鎖)</button>
-        <button class="btn-deny" onclick="sendAction('/api/auth/deny')">Deny (拒絕)</button>
-      </div>
+<header>
+  <!-- 和中控台相同的房子，座標也相同 -->
+  <svg viewBox="170 45 620 300" preserveAspectRatio="xMidYMax meet" overflow="hidden" aria-hidden="true">
+    <defs>
+      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="285" gradientUnits="userSpaceOnUse">
+        <stop offset="0" style="stop-color: var(--sky1)"/>
+        <stop offset=".6" style="stop-color: var(--sky2)"/>
+        <stop offset="1" style="stop-color: var(--sky3)"/>
+      </linearGradient>
+      <radialGradient id="warm"><stop stop-color="#FFB43C"/><stop offset="1" stop-color="#FFB43C" stop-opacity="0"/></radialGradient>
+      <radialGradient id="red"><stop stop-color="#FF3B30"/><stop offset="1" stop-color="#FF3B30" stop-opacity="0"/></radialGradient>
+      <radialGradient id="cool"><stop stop-color="#DDE4FF" stop-opacity=".35"/><stop offset="1" stop-color="#DDE4FF" stop-opacity="0"/></radialGradient>
+    </defs>
+    <rect x="-1000" y="-1000" width="3000" height="1300" fill="url(#sky)"/>
+    <g class="stars" fill="#FFFFFF">
+      <circle cx="190" cy="40" r="1.4"/><circle cx="225" cy="128" r="1"/><circle cx="262" cy="78" r="1.6"/>
+      <circle cx="318" cy="20" r="1"/><circle cx="300" cy="120" r="1.2"/><circle cx="420" cy="34" r="1.3"/>
+      <circle cx="575" cy="66" r="1.5"/><circle cx="628" cy="26" r="1.1"/><circle cx="612" cy="142" r="1"/>
+      <circle cx="770" cy="30" r="1.4"/><circle cx="785" cy="140" r="1"/>
+    </g>
+    <circle class="sun" cx="715" cy="92" r="27" fill="#FFD27A"/>
+    <g class="moon"><circle cx="715" cy="85" r="80" fill="url(#cool)"/><circle cx="715" cy="85" r="22" fill="#F2F1E4"/></g>
+    <path d="M-1000 290V232H0C120 170 210 215 320 222C470 232 560 175 690 200C770 214 810 196 860 186H2000V290Z" style="fill: var(--hill)"/>
+    <rect x="-1000" y="285" width="3000" height="70" style="fill: var(--ground)"/>
+    <g style="fill: var(--trunk)"><rect x="229" y="212" width="6" height="78"/><rect x="184" y="236" width="4" height="54"/><rect x="767" y="214" width="6" height="76"/></g>
+    <g style="fill: var(--tree)"><ellipse cx="232" cy="212" rx="30" ry="44"/><ellipse cx="186" cy="236" rx="21" ry="31"/><ellipse cx="770" cy="214" rx="31" ry="46"/></g>
+    <rect x="590" y="196" width="118" height="90" style="fill: var(--side)"/>
+    <g style="fill: var(--wall)"><rect x="300" y="160" width="290" height="126"/><rect x="352" y="92" width="176" height="66"/></g>
+    <g style="fill: var(--roof)"><rect x="584" y="189" width="134" height="8"/><rect x="286" y="152" width="316" height="9"/><rect x="340" y="84" width="200" height="9"/></g>
+    <g class="glow"><circle cx="385" cy="215" r="150" fill="url(#warm)"/><circle cx="440" cy="124" r="110" fill="url(#warm)"/></g>
+    <g style="fill: var(--glass)"><rect x="324" y="188" width="122" height="62"/><rect x="372" y="108" width="56" height="34"/><rect x="452" y="108" width="56" height="34"/><rect x="614" y="218" width="70" height="26"/></g>
+    <g style="fill: var(--roof)"><rect x="383" y="188" width="3" height="62"/><rect x="324" y="210" width="122" height="2"/></g>
+    <polygon class="light" points="490,286 546,286 600,345 430,345" fill="#FFC45A"/>
+    <rect x="490" y="196" width="56" height="90" fill="#FFDD94"/>
+    <g class="leaf"><rect x="490" y="196" width="56" height="90" style="fill: var(--door)"/><circle cx="538" cy="243" r="2.6" fill="#FFE9C4"/></g>
+    <circle class="alert" cx="440" cy="78" r="330" fill="url(#red)"/>
+    <rect x="432" y="71" width="16" height="13" rx="5" fill="#A8453F"/>
+    <rect class="alert" x="432" y="71" width="16" height="13" rx="5" fill="#FF5A4D"/>
+  </svg>
+  <span id="online">連線中</span>
+  <h1 id="message">正在連接家裡…</h1>
+</header>
+
+<main>
+  <section class="row">
+    <div class="sensor">光線<b id="light">--</b><span id="lightNote"></span></div>
+    <div class="sensor">濕度<b id="humidity">--</b><span id="humidityNote"></span></div>
+    <div class="sensor">溫度<b id="temperature">--</b><span id="temperatureNote"></span></div>
+  </section>
+
+  <section>
+    <h2>情境</h2>
+    <div class="row">
+      <button data-command="mode_home">回家</button>
+      <button data-command="mode_theater">劇院</button>
+      <button data-command="mode_away">離家警戒</button>
     </div>
+  </section>
 
-    <div class="card">
-      <strong>即時居家感測與安全狀態</strong>
-      <div class="grid">
-        <div class="stat">
-          <div class="stat-label">情境模式</div>
-          <div id="sysMode" class="stat-val">--</div>
-        </div>
-        <div class="stat">
-          <div class="stat-label">保險室門鎖</div>
-          <div id="vaultState" class="stat-val">--</div>
-        </div>
-        <div class="stat">
-          <div class="stat-label">光敏電阻 (MCP3008)</div>
-          <div id="adcVal" class="stat-val">--</div>
-        </div>
-        <div class="stat">
-          <div class="stat-label">AI 視覺辨識</div>
-          <div id="aiState" class="stat-val">--</div>
-        </div>
-      </div>
-
-      <div class="leds">
-        <div id="led0" class="led">LED1 綠</div>
-        <div id="led1" class="led">LED2 黃</div>
-        <div id="led2" class="led">LED3 藍</div>
-        <div id="led3" class="led">LED4 紅</div>
-      </div>
+  <section>
+    <h2 id="vaultTitle">保險室</h2>
+    <div class="row" style="margin-bottom: 14px">
+      <div class="step">密碼</div><div class="step">授權</div><div class="step">AI 驗證</div>
     </div>
+    <div class="row two">
+      <button id="door" data-command="door_open">開門</button>
+      <button id="lock" data-command="lock">上鎖</button>
+    </div>
+  </section>
+
+  <button id="alarm" data-command="alarm_on">啟動警報</button>
+</main>
+
+<div id="ask" role="alertdialog" aria-labelledby="askTitle">
+  <div>
+    <h2 id="askTitle">有人想打開保險室</h2>
+    <p>密碼已經正確輸入。你同意後，還要通過 AI 驗證才會開門。</p>
+    <button class="yes" onclick="send('/api/authorize')">同意授權</button>
+    <button onclick="send('/api/deny')">拒絕並發出警報</button>
   </div>
+</div>
 
-  <script>
-    async function sendAction(url) {
-      try {
-        await fetch(url, { method: "POST" });
-        await refresh();
-      } catch (e) {
-        alert("連線失敗: " + e);
-      }
-    }
+<script>
+const $ = (id) => document.getElementById(id);
+const modeButtons = document.querySelectorAll('[data-command^="mode_"]');
+const steps = document.querySelectorAll(".step");
 
-    async function refresh() {
-      try {
-        const res = await fetch("/api/system/status");
-        const data = await res.json();
-        const a = data.auth || {};
-        const s = data.system || {};
+// 依照伺服器回傳的狀態更新整個頁面
+function show({ online, auth, status }) {
+  const home = online ? status : { mode: "", vault: "LOCKED", light: -1, humidity: -1, message: "中控台沒有連線" };
+  const waiting = home.vault === "WAITING";
+  const unlocked = home.vault === "UNLOCKED";
+  const asking = online && auth === "pending";
+  const body = document.body.classList;
 
-        const badge = document.getElementById("authBadge");
-        const msg = document.getElementById("authMsg");
-        if (a.authorized) {
-          badge.className = "badge badge-ok";
-          badge.textContent = "已授權 (Authorized)";
-          msg.textContent = "您已按下 Authorize，中控台正在執行底層 ioctl 解鎖程序。";
-        } else if (a.pending) {
-          badge.className = "badge badge-wait";
-          badge.textContent = "等待授權中";
-          msg.textContent = "客廳中控台已輸入正確密碼，請點擊下方 Authorize 按鈕完成雙重驗證！";
-        } else if (a.denied) {
-          badge.className = "badge badge-err";
-          badge.textContent = "已拒絕";
-          msg.textContent = "您已拒絕本次保險室解鎖請求。";
-        } else {
-          badge.className = "badge badge-idle";
-          badge.textContent = "待機中";
-          msg.textContent = "目前沒有待授權的保險室解鎖請求。";
-        }
+  body.toggle("online", online);
+  body.toggle("night", !!home.night);
+  body.toggle("lamps", home.mode === "THEATER" || (!!home.night && home.mode !== "AWAY"));
+  body.toggle("door-open", !!home.doorOpen);
+  body.toggle("alarm", !!home.alarm);
+  if (asking && !body.contains("asking") && navigator.vibrate) navigator.vibrate([200, 100, 200]);
+  body.toggle("asking", asking);
 
-        document.getElementById("sysMode").textContent = s.mode || "--";
-        document.getElementById("vaultState").textContent = s.vaultLocked ? "上鎖 (LOCKED)" : "已解鎖 (UNLOCKED)";
-        document.getElementById("adcVal").textContent = `${s.adcValue ?? "--"} (${s.nightMode ? "夜間" : "日間"})`;
-        document.getElementById("aiState").textContent =
-          (s.aiMotionDetected ? "⚠ 動態闖入 " : "無異常 ") +
-          (s.aiBadgeDetected ? "✔ 識別證符合" : "✖ 未見識別證");
+  $("online").textContent = online ? "已連線" : "離線";
+  $("message").textContent = home.message;
 
-        const leds = s.leds || [false, false, false, false];
-        for (let i = 0; i < 4; i++) {
-          const el = document.getElementById("led" + i);
-          el.className = leds[i] ? `led led-on-${i}` : "led";
-        }
-      } catch (e) {
-        // ignore transient network errors
-      }
-    }
+  // 感測器，讀不到就顯示 --
+  const noDht = home.humidity < 0;
+  $("light").textContent = home.light < 0 ? "--" : home.light;
+  $("lightNote").textContent = home.light < 0 ? "沒有讀到" : home.night ? "天黑了" : "白天";
+  $("humidity").textContent = noDht ? "--" : home.humidity + "%";
+  $("humidityNote").textContent = noDht ? "沒有讀到" : home.humidity < 40 ? "偏乾" : home.humidity > 70 ? "偏濕" : "舒適";
+  $("temperature").textContent = noDht ? "--" : home.temperature + "°C";
+  $("temperatureNote").textContent = noDht ? "沒有讀到" : home.temperature < 18 ? "偏冷" : home.temperature > 28 ? "偏熱" : "舒適";
 
-    refresh();
-    setInterval(refresh, 800);
-  </script>
+  // 保險室進度
+  $("vaultTitle").textContent = unlocked ? (home.doorOpen ? "保險室已開門" : "保險室已解鎖")
+                              : waiting ? "保險室驗證中" : "保險室已上鎖";
+  const authorized = unlocked || (waiting && auth === "authorized");
+  steps[0].className = "step " + (waiting || unlocked ? "done" : "");
+  steps[1].className = "step " + (authorized ? "done" : waiting ? "now" : "");
+  steps[2].className = "step " + (unlocked ? "done" : authorized ? "now" : "");
+
+  // 按鈕
+  modeButtons.forEach((button) => {
+    button.className = button.dataset.command === "mode_" + home.mode.toLowerCase() ? "on" : "";
+    button.disabled = !online;
+  });
+  $("door").textContent = home.doorOpen ? "關門" : "開門";
+  $("door").dataset.command = home.doorOpen ? "door_close" : "door_open";
+  $("door").disabled = !unlocked;
+  $("lock").textContent = waiting ? "取消驗證" : "上鎖";
+  $("lock").disabled = !waiting && !unlocked;
+  $("alarm").textContent = home.alarm ? "解除警報" : "啟動警報";
+  $("alarm").dataset.command = home.alarm ? "alarm_off" : "alarm_on";
+  $("alarm").className = home.alarm ? "danger" : "";
+  $("alarm").disabled = !online;
+}
+
+// 送出授權結果或遙控指令
+async function send(url, command) {
+  try {
+    const reply = await fetch(url, { method: "POST", body: JSON.stringify({ command }) });
+    if (!reply.ok) $("message").textContent = (await reply.json()).error;
+  } catch (error) {
+    $("message").textContent = "連不到伺服器";
+  }
+}
+
+// 每 0.5 秒讀取一次狀態
+async function poll() {
+  try {
+    show(await (await fetch("/api/status")).json());
+  } catch (error) {
+    show({ online: false });
+  }
+  setTimeout(poll, 500);
+}
+
+document.querySelectorAll("[data-command]").forEach((button) => {
+  button.addEventListener("click", () => send("/api/command", button.dataset.command));
+});
+poll();
+</script>
 </body>
 </html>

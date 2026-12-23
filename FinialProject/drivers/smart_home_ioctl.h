@@ -1,8 +1,4 @@
-/*
- * smart_home_ioctl.h - Shared IOCTL interface between smart_home_drv.ko and User Space
- *
- * Used by both Kernel Space (smart_home_drv.c) and User Space (Qt app / test_cli).
- */
+/* smart_home_ioctl.h - 驅動程式與 Qt 程式共用的 ioctl 指令 */
 #ifndef SMART_HOME_IOCTL_H
 #define SMART_HOME_IOCTL_H
 
@@ -10,33 +6,38 @@
 #include <linux/ioctl.h>
 #include <linux/types.h>
 #else
-#include <sys/ioctl.h>
 #include <stdint.h>
+#include <sys/ioctl.h>
 #endif
-
-#define SMART_HOME_MAGIC 'S'
 
 #define MAX_PWD_LEN 32
 
-/* Request payload for vault unlock / lock / status operations */
-struct vault_ioctl_req {
-    char password[MAX_PWD_LEN]; /* Input password from user */
-    uint8_t remote_authorized;  /* 1 if remote web "Authorize" was confirmed */
-    uint8_t ai_verified;        /* 1 if AI camera verified badge & no intrusion */
-    int32_t result;             /* Output: 0 = success, <0 = error code */
+/* 解鎖請求：密碼、授權、AI 驗證三項都要通過 */
+struct vault_request {
+    char password[MAX_PWD_LEN];
+    uint8_t remote_authorized;
+    uint8_t ai_verified;
+    int32_t result; /* 驅動程式填入 VAULT_* */
 };
 
-/* IOCTL commands */
-#define IOCTL_VAULT_UNLOCK   _IOWR(SMART_HOME_MAGIC, 1, struct vault_ioctl_req)
-#define IOCTL_VAULT_LOCK     _IO(SMART_HOME_MAGIC,   2)
-#define IOCTL_SET_LED_MASK   _IOW(SMART_HOME_MAGIC,  3, uint32_t)
-#define IOCTL_GET_LED_MASK   _IOR(SMART_HOME_MAGIC,  4, uint32_t)
-#define IOCTL_CLEAR_LOG      _IO(SMART_HOME_MAGIC,   5)
+/* DHT11 的濕度（%）與溫度（攝氏） */
+struct dht_reading {
+    int32_t humidity;
+    int32_t temperature;
+};
 
-/* Vault unlock result codes */
-#define VAULT_RES_OK              0
-#define VAULT_RES_WRONG_PWD      -1
-#define VAULT_RES_NO_REMOTE_AUTH -2
-#define VAULT_RES_AI_DENIED      -3
+#define VAULT_OK          0
+#define VAULT_WRONG_PWD  -1
+#define VAULT_NO_REMOTE  -2
+#define VAULT_NO_AI      -3
 
-#endif /* SMART_HOME_IOCTL_H */
+#define IOCTL_CHECK_PWD    _IOWR('S', 1, struct vault_request) /* 只檢查密碼，不會解鎖 */
+#define IOCTL_VAULT_UNLOCK _IOWR('S', 2, struct vault_request) /* 解鎖並開門 */
+#define IOCTL_VAULT_LOCK   _IO('S', 3)                         /* 關門並上鎖 */
+#define IOCTL_SET_DOOR     _IOW('S', 4, int32_t)               /* 1 開門、0 關門 */
+#define IOCTL_SET_ALARM    _IOW('S', 5, int32_t)               /* 1 響、0 停 */
+#define IOCTL_SET_LEDS     _IOW('S', 6, uint32_t)              /* bit0~3 = LED1~4 */
+#define IOCTL_READ_DHT     _IOR('S', 7, struct dht_reading)
+#define IOCTL_CLEAR_LOG    _IO('S', 8)
+
+#endif

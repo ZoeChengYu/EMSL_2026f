@@ -1,89 +1,85 @@
-# 阿爾法智慧宅的「夜幕守護計畫」 (Alpha Smart Home Final Project)
+# 阿爾法智慧宅「夜幕守護計畫」
 
-本專案依據 `PPT_Final/FinalProject2026_v3.pdf` 規格實作，針對 **NVIDIA Jetson TX2 (Linux 4.9 L4T)** 開發，整合 Qt5 多執行緒 GUI 中控台、Node.js 遠端雙人協同授權伺服器、OpenCV/YOLO 資料平行 AI 視覺辨識、MCP3008 光敏電阻環境調光，以及具備「黑盒子」稽核紀錄的 Linux Kernel Driver。
+微算機系統實習期末專題，第 08 組，平台為 NVIDIA Jetson TX2（L4T / Linux 4.9）。
 
----
+天黑時自動開燈、開鏡頭。保險室要通過「密碼、授權、AI 驗證」三關才會開門，每一次操作都記在驅動程式的黑盒子裡。
 
-## 專案目錄結構
+## 執行
 
-```
-FinialProject/
-├── setup_final.sh              # 一鍵編譯驅動程式、建立 /dev 節點並編譯 Qt 程式
-├── cleanup_final.sh            # 卸載驅動程式與移除 /dev 節點
-├── drivers/
-│   ├── Makefile
-│   ├── smart_home_ioctl.h      # User/Kernel 共用 IOCTL 指令與結構定義
-│   ├── smart_home_drv.c        # /dev/smart_home 驅動 (4 LED + Vault IOCTL + 黑盒子 Ring Buffer + read)
-│   └── adc_driver/
-│       ├── Makefile
-│       └── spi_demo.c          # /dev/spi_demo 驅動 (GPIO 軟體 SPI 讀取 MCP3008)
-├── server/
-│   ├── package.json
-│   ├── server.js               # Node.js Express 遠端授權與即時狀態伺服器 (Port 8080)
-│   └── public/index.html       # 手機端網頁介面 (含 "Authorize" / "Deny" 按鈕)
-└── qt_app/
-    ├── CMakeLists.txt
-    ├── main.cpp
-    ├── system_state.h          # 執行緒安全共享狀態與 Mutex 定義
-    ├── hw_interface.h / .cpp   # /dev/smart_home (ioctl + read) 與 /dev/spi_demo 介面 (含模擬模式)
-    ├── network_worker.h / .cpp # 執行緒 1：輪詢伺服器狀態並同步遠端遙測
-    ├── sensor_worker.h / .cpp  # 執行緒 2：讀取 MCP3008 光敏數值、夜間調光與 LED 閃爍控制
-    ├── camera_ai_worker.h/.cpp # 執行緒 3：GStreamer Camera + 資料平行 (cv::parallel_for_) 動態/顏色/AI 偵測
-    ├── mainwindow.h / .cpp     # Qt5 GUI 主畫面與安全稽核黑盒子檢視器
-    └── test_cli.cpp            # 命令列驅動程式測試工具 (ioctl + read 驗證)
+```bash
+./setup_final.sh                   # 編譯並載入驅動程式、轉換 YOLO 模型、編譯中控台
+node server/server.js              # 手機伺服器，不需要 npm install
+./qt_app/build/alpha_smart_home    # 中控台
 ```
 
----
+手機和 TX2 連到同一個網路，開啟 `http://<TX2 的 IP>:8080`。預設密碼是 `2026`，要更改可執行 `./setup_final.sh vault_pwd=1234`。結束後執行 `./cleanup_final.sh`。
 
-## 硬體接線 (Jetson TX2 J21 Header)
+## 接線（J21）
 
-| 元件 | TX2 GPIO | J21 Pin | 說明 |
+| 元件 | GPIO | Pin | 說明 |
 |---|---|---|---|
-| **LED1 (綠燈)** | GPIO 254 | Pin 22 | 系統正常運作指示 (恆亮) |
-| **LED2 (黃燈)** | GPIO 398 | Pin 29 | 等待遠端授權 (閃爍) / 劇院與夜間調光 |
-| **LED3 (藍燈)** | GPIO 389 | Pin 33 | 雙重驗證與 AI 通過解鎖 (恆亮) |
-| **LED4 (紅燈)** | GPIO 388 | Pin 37 | 密碼錯誤 / 動態闖入 / 遠端拒絕警告 (閃爍) |
-| **MCP3008 CLK** | GPIO 427 | Pin 23 | 軟體 SPI 時脈 (接光敏電阻 CH0) |
-| **MCP3008 MISO** | GPIO 428 | Pin 21 | 軟體 SPI 資料輸入 (MCP3008 DOUT) |
-| **MCP3008 MOSI** | GPIO 429 | Pin 19 | 軟體 SPI 資料輸出 (MCP3008 DIN) |
-| **MCP3008 CS** | GPIO 430 | Pin 24 | 軟體 SPI 晶片選擇 (MCP3008 CS) |
-| **Camera** | USB / CSI | - | `/dev/video0` (v4l2src) 或 `nvarguscamerasrc` |
+| LED1 綠 | 254 | 22 | 系統正常 |
+| LED2 黃 | 398 | 29 | 恆亮：照明；閃爍：等待手機授權 |
+| LED3 藍 | 389 | 33 | 保險室已解鎖 |
+| LED4 紅 | 388 | 37 | 快閃：警報；慢閃：離家警戒 |
+| MCP3008 CLK / DOUT / DIN / CS | 427 / 428 / 429 / 430 | 23 / 21 / 19 / 24 | 光敏電阻接 CH0 |
+| DHT11 訊號 | 396 | 7 | 電源接 3.3V，訊號線要有上拉電阻（模組通常已內建） |
+| 蜂鳴器訊號 | 296 | 16 | 使用有源蜂鳴器模組；低電位觸發的要加 `buzzer_active_low=1` |
+| 伺服馬達訊號 | 397 | 13 | 電源用外接 5V，**負極要和 TX2 的 GND 相接** |
 
----
+伺服馬達的電源不可以接 GPIO 或 3.3V，否則可能讓 TX2 重開機或損壞。開關門角度不對時，調整 `door_closed_us` 與 `door_open_us`（預設 1000 與 2000）。
 
-## 編譯與執行步驟 (Jetson TX2)
+DHT11、蜂鳴器、伺服馬達沒接也能執行，畫面會顯示「沒有讀到」，其他功能不受影響。
 
-### 1. 編譯並載入 Kernel Driver 與 Qt 應用程式
-```bash
-cd FinialProject
-chmod +x setup_final.sh cleanup_final.sh
-./setup_final.sh
+## 程式結構
+
+```
+drivers/smart_home_drv.c   LED、門、警報、溫濕度與黑盒子（/dev/smart_home）
+drivers/adc_driver/        MCP3008 光敏電阻（/dev/spi_demo）
+server/server.js           手機伺服器
+server/public/index.html   手機頁面
+qt_app/
+  home_state.h             所有執行緒共用的狀態與互斥鎖
+  rules.h                  天黑、燈號、AI 驗證的判斷規則
+  actions.cpp              使用者的操作，中控台和手機共用
+  hardware.cpp             呼叫兩個驅動程式
+  sensor_worker.cpp        執行緒 1：感測器、燈號與警報
+  network_worker.cpp       執行緒 2：手機授權與遙控
+  camera_worker.cpp        執行緒 3：鏡頭、YOLO、動態與識別證顏色
+  mainwindow.cpp           中控台畫面
+  house_view.cpp           會跟著感測器變化的房子
 ```
 
-### 2. 啟動 Node.js 遠端協同授權伺服器
-```bash
-cd FinialProject/server
-npm install
-node server.js
-```
-手機與 TX2 連至同一區網後，瀏覽器開啟 `http://<TX2_IP>:8080` 即可看到遠端授權網頁與 **"Authorize"** 按鈕。
+## 解鎖流程
 
-### 3. 啟動 Qt 中控台
-```bash
-./FinialProject/qt_app/build/alpha_smart_home
-```
-> **預設保險室密碼**：`2026`（可在 `insmod smart_home_drv.ko vault_pwd="2026"` 自訂）。
-> 若於無硬體環境測試，程式會自動進入模擬模式 (`Simulation Mode`) 並維持完整 UI 與黑盒子流程。
+1. 在中控台按「保險室解鎖」輸入密碼。密碼錯誤會直接發出警報，不會通知手機。
+2. 密碼正確後手機跳出授權通知。拒絕授權也會發出警報。
+3. 授權後，鏡頭必須看到「配戴指定顏色識別證的人」，而且沒有異常動態。
+4. 三項都通過才送出解鎖的 ioctl。驅動程式確認後亮藍燈並開門。
 
----
+沒有鏡頭、畫面停住或 YOLO 沒載入時，一律不會解鎖。保險室上鎖時，手機和中控台都不能單獨開門，由驅動程式把關。
 
-## 專案項目要求對照表
+## 對應評分項目
 
-| 評分項目 | 實作內容 | 對應檔案 |
+| 項目 | 內容 | 主要檔案 |
 |---|---|---|
-| **項目一 (10%)** GUI 介面 | 5 種快捷情境鍵 (回家/劇院/離家/保險室解鎖/上鎖)、密碼與門檻輸入、門鎖/警報/4 LED 數位訊號即時輸出 | `qt_app/mainwindow.cpp` |
-| **項目二 (10%)** 遠端協同 | 密碼提交後通知伺服器，手機網頁點擊 `"Authorize"`，Qt 背景執行緒持續輪詢 `/api/auth/status` 確認後發送 `ioctl` | `server/server.js`, `server/public/index.html`, `qt_app/network_worker.cpp` |
-| **項目三 (15%)** GPIO & 多執行緒 | 任務平行 (Network / Sensor+LED / Camera+AI / Qt UI 執行緒) + 資料平行 (`cv::parallel_for_`) + `std::mutex` 保護共享資源與 4 顆 LED 閃爍/恆亮 | `qt_app/main.cpp`, `qt_app/sensor_worker.cpp`, `qt_app/camera_ai_worker.cpp` |
-| **項目四 (15%)** 光敏/LED/MCP3008 | `/dev/spi_demo` 讀取 MCP3008 ADC (0–1023)，低於黃昏門檻自動切換夜間模式並控制 LED 調光 | `drivers/adc_driver/spi_demo.c`, `qt_app/sensor_worker.cpp` |
-| **項目五 (20%)** 視覺與 AI | 光感應觸發夜間模式或保險室解鎖時自動開啟 Camera 並嵌入 Qt 畫面，支援動態偵測、特定顏色識別證偵測與 YOLOv8 ONNX / HOG 人形偵測 | `qt_app/camera_ai_worker.cpp`, `qt_app/mainwindow.cpp` |
-| **項目六 (20%)** 驅動程式強化 | `smart_home_drv.c` 實作 `ioctl` 黑盒子紀錄 (時間戳記、輸入密碼、結果) 寫入 Kernel Ring Buffer，並實作 `read()` 供 Qt 顯示 System Log | `drivers/smart_home_drv.c`, `drivers/smart_home_ioctl.h`, `qt_app/hw_interface.cpp` |
+| 一、GUI | 四個快捷鍵（F1~F4）、密碼與設定輸入、燈號輸出 | `mainwindow.cpp` |
+| 二、雙人協同 | 手機授權，Qt 每 0.3 秒輪詢伺服器 | `server.js`、`network_worker.cpp` |
+| 三、多執行緒 | 三個背景執行緒（任務平行）、`cv::parallel_for_`（資料平行）、互斥鎖、四顆 LED | `main.cpp`、`*_worker.cpp` |
+| 四、光敏電阻 | MCP3008 讀取光線，天黑自動開燈 | `spi_demo.c`、`sensor_worker.cpp` |
+| 五、視覺與 AI | 天黑自動開鏡頭、YOLOv8n-Pose 找人、動態與顏色偵測 | `camera_worker.cpp` |
+| 六、驅動程式 | ioctl 寫入黑盒子，`read()` 讀出顯示在「紀錄」分頁 | `smart_home_drv.c` |
+| 額外感測器 | DHT11 溫濕度、蜂鳴器警報、伺服馬達開門 | `smart_home_drv.c` |
+
+## 測試
+
+```bash
+g++ -std=c++14 qt_app/test_rules.cpp -o /tmp/test_rules && /tmp/test_rules   # 任何電腦都能執行
+./qt_app/build/test_driver                                                   # 在 TX2 上測試實體硬體
+```
+
+## 常見問題
+
+- **鏡頭打不開**：程式會先試 CSI 再試 USB，也可以用環境變數 `CAMERA_PIPELINE` 指定 GStreamer pipeline。
+- **白天被當成晚上**：在「設定」分頁調整天黑門檻，或切換「越暗數值越高」。
+- **中控台沒有中文字**：執行 `sudo apt install fonts-noto-cjk`。

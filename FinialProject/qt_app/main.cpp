@@ -1,37 +1,30 @@
+// main.cpp - 阿爾法智慧宅中控台
 #include <QApplication>
+#include <csignal>
 #include <thread>
 
-#include "camera_ai_worker.h"
-#include "hw_interface.h"
 #include "mainwindow.h"
-#include "network_worker.h"
-#include "sensor_worker.h"
-#include "system_state.h"
+#include "workers.h"
 
+// 啟動三個背景執行緒與主畫面，關閉視窗後等所有執行緒結束
 int main(int argc, char* argv[]) {
+    std::signal(SIGPIPE, SIG_IGN); // 伺服器斷線時不要讓程式跟著結束
+
     QApplication app(argc, argv);
+    HomeState home;
+    Hardware hw;
 
-    SharedSystemState state;
-    HardwareInterface hw;
+    std::thread sensor(sensorLoop, std::ref(home), std::ref(hw));
+    std::thread network(networkLoop, std::ref(home), std::ref(hw));
+    std::thread camera(cameraLoop, std::ref(home));
 
-    NetworkWorker net_worker(state, hw);
-    SensorAndLedWorker sensor_worker(state, hw);
-    CameraAiWorker cam_worker(state);
+    MainWindow window(home, hw);
+    window.show();
+    int result = app.exec();
 
-    // Task Parallelism: separate threads for Network Polling, Sensor/LEDs, and Camera+AI
-    std::thread t_net(&NetworkWorker::run, &net_worker);
-    std::thread t_sensor(&SensorAndLedWorker::run, &sensor_worker);
-    std::thread t_cam(&CameraAiWorker::run, &cam_worker);
-
-    MainWindow w(state, hw);
-    w.show();
-
-    int ret = app.exec();
-
-    state.running.store(false);
-    if (t_net.joinable()) t_net.join();
-    if (t_sensor.joinable()) t_sensor.join();
-    if (t_cam.joinable()) t_cam.join();
-
-    return ret;
+    home.running = false;
+    sensor.join();
+    network.join();
+    camera.join();
+    return result;
 }

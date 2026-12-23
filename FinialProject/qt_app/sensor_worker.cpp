@@ -1,75 +1,55 @@
-#include "sensor_worker.h"
+#include "workers.h"
 
-#include <chrono>
 #include <thread>
 
-SensorAndLedWorker::SensorAndLedWorker(SharedSystemState& state, HardwareInterface& hw)
-    : state_(state), hw_(hw) {}
+// 每 125 毫秒跑一次：讀感測器、判斷天黑與闖入，再更新燈號和蜂鳴器
+void sensorLoop(HomeState& home, Hardware& hw) {
+    unsigned last_leds = ~0u;
+    bool last_alarm = false;
+    int dht_failures = 0;
 
-void SensorAndLedWorker::run() {
-    int tick = 0;
-    uint32_t last_mask = 0xFFFFFFFF;
+    for (int tick = 0; home.running; tick++) {
+        // 光敏電阻每 0.25 秒、DHT11 每 2 秒讀一次
+        int light = (tick % 2 == 0) ? hw.readLight() : -1;
+        int humidity = -1, temperature = -1;
+        bool read_dht = tick % 16 == 0;
+        if (read_dht) dht_failures = hw.readDht(humidity, temperature) ? 0 : dht_failures + 1;
 
-    while (state_.running.load()) {
-        // Read MCP3008 photoresistor ADC every 250ms (every 2 ticks of 125ms)
-        int adc = -1;
-        if (tick % 2 == 0) {
-            adc = hw_.readAdcSample();
-        }
-
-        uint32_t mask = 0;
+        unsigned leds;
+        bool alarm;
         {
-            std::lock_guard<std::mutex> lk(state_.state_mutex);
-            if (adc >= 0) {
-                state_.adc_value = adc;
-                bool is_night = (adc < state_.dusk_threshold);
-                if (is_night && !state_.night_mode) {
-                    state_.night_mode = true;
-                    if (state_.auto_camera_on_dusk) {
-                        state_.camera_requested = true;
-                    }
-                    state_.status_message = "環境光線變暗 (MCP3008 < 門檻)，啟動夜間調光與 AI 視覺警戒";
-                } else if (!is_night && state_.night_mode) {
-                    state_.night_mode = false;
+            std::lock_guard<std::mutex> guard(home.lock);
+
+            // DHT11 偶爾會讀失敗，連續 5 次才當作沒接上
+            if (read_dht && (dht_failures == 0 || dht_failures >= 5)) {
+                home.humidity = humidity;
+                home.temperature = temperature;
+            }
+
+            if (light >= 0) {
+                bool was_night = home.night;
+                home.light = light;
+                home.night = isNight(light, home.light_threshold, home.dark_high, was_night);
+                if (home.night && !was_night) {
+                    if (home.auto_camera) home.camera_on = true;
+                    home.message = "天黑了，已開啟夜間照明與視覺警戒";
                 }
             }
 
-            // Compute physical 4-LED bitmask from LedBehavior + night dimming
-            for (int i = 0; i < 4; ++i) {
-                bool on = false;
-                switch (state_.led_behaviors[i]) {
-                    case LedBehavior::OFF:
-                        on = false;
-                        break;
-                    case LedBehavior::STEADY:
-                        on = true;
-                        break;
-                    case LedBehavior::BLINK_SLOW:
-                        on = ((tick / 4) % 2 == 0); // ~500ms half-period
-                        break;
-                    case LedBehavior::BLINK_FAST:
-                        on = (tick % 2 == 0);       // ~125ms half-period
-                        break;
-                }
-
-                // Auto ambient lighting: when night_mode is active and LED2/LED3 are OFF,
-                // light up LED2 (Yellow) for dusk, and also LED3 (Blue) if very dark (< threshold/2)
-                if (!on && state_.night_mode && state_.mode != HomeMode::AWAY) {
-                    if (i == 1) on = true;
-                    if (i == 2 && state_.adc_value < (state_.dusk_threshold / 2)) on = true;
-                }
-
-                state_.led_physical[i] = on;
-                if (on) mask |= (1u << i);
+            // 離家 10 秒後看到異常動態，就發出警報
+            if (home.mode == HomeMode::AWAY && home.ai.motion && !home.alarm &&
+                nowMs() - home.away_since > 10000) {
+                home.alarm = true;
+                home.message = "偵測到有人闖入";
             }
+
+            alarm = home.alarm;
+            leds = ledMask(home.mode, home.vault, home.night, alarm, tick);
+            home.leds = leds;
         }
 
-        if (mask != last_mask) {
-            hw_.setLedMask(mask);
-            last_mask = mask;
-        }
-
-        tick++;
+        if (leds != last_leds && hw.setLeds(leds)) last_leds = leds;
+        if (alarm != last_alarm && hw.setAlarm(alarm)) last_alarm = alarm;
         std::this_thread::sleep_for(std::chrono::milliseconds(125));
     }
 }
