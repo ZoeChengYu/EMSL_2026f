@@ -14,7 +14,7 @@
 
 // 畫面樣式。@ 開頭的顏色分成白天與晚上兩組，由 applyTheme 填入
 static const char* STYLE = R"(
-* { font-family: "Noto Sans CJK TC"; font-size: 15px; color: @ink; }
+* { font-family: "Noto Sans CJK TC"; font-size: 15px; color: @ink; outline: none; }
 QMainWindow, QDialog { background: @bg; }
 QFrame#card { background: @card; border-radius: 16px; }
 QLabel#appname { font-size: 21px; font-weight: bold; }
@@ -49,8 +49,17 @@ QPushButton[state="alarm"] { background: #E0483E; color: #FFFFFF; }
 QLineEdit, QComboBox { min-height: 24px; padding: 7px 10px; border: 1px solid @line; border-radius: 10px;
                        background: @field; }
 QLineEdit#password { font-size: 26px; min-height: 40px; }
+QComboBox::drop-down { border: none; width: 30px; }
+QComboBox QAbstractItemView { background: @card; selection-background-color: @line; }
+QCheckBox { spacing: 8px; }
+QCheckBox::indicator { width: 16px; height: 16px; border: 2px solid @sub; border-radius: 6px; }
+QCheckBox::indicator:checked { border-color: #3B6FE0; background: #3B6FE0; }
+QSlider::groove:horizontal { height: 6px; border-radius: 3px; background: @line; }
+QSlider::sub-page:horizontal { border-radius: 3px; background: #F5A524; }
+QSlider::handle:horizontal { width: 20px; margin: -7px 0px; border-radius: 10px; background: #F5A524; }
 QTabWidget::pane { border: none; border-radius: 16px; background: @card; }
-QTabBar::tab { padding: 8px 18px; margin-right: 4px; color: @sub; font-weight: bold; }
+QTabBar::tab { padding: 8px 18px; margin-right: 4px; color: @sub; font-weight: bold;
+               background: transparent; border: none; border-bottom: 3px solid transparent; }
 QTabBar::tab:selected { color: @ink; border-bottom: 3px solid #F5A524; }
 QTableWidget { background: @card; border: none; font-size: 13px; }
 QHeaderView::section { background: @card; border: none; padding: 6px; color: @sub; font-size: 13px; }
@@ -273,7 +282,7 @@ QWidget* MainWindow::makeTabs() {
 
     auto* badge = new QComboBox;
     badge->addItems({"藍色", "綠色", "黃色", "紅色"}); // 順序與 BadgeColor 相同
-    form->addWidget(new QLabel("識別證"), 3, 0);
+    form->addWidget(new QLabel("識別證顏色"), 3, 0);
     form->addWidget(badge, 3, 1);
     connect(badge, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged), [this](int index) {
         std::lock_guard<std::mutex> guard(home_.lock);
@@ -374,7 +383,7 @@ void MainWindow::refresh() {
                                : now.temperature > 28 ? "偏熱" : "舒適");
 
     // 和實體 LED 同步的四個燈號，暗的用灰色
-    const char* led_names[] = {"系統　", "照明<br>", "解鎖　", "警報"};
+    const char* led_names[] = {"系統&nbsp;&nbsp;&nbsp;", "照明<br>", "解鎖&nbsp;&nbsp;&nbsp;", "警報"};
     const char* led_colors[] = {"#2FA66A", "#F5A524", "#3B6FE0", "#E0483E"};
     QString leds;
     for (int i = 0; i < 4; i++) {

@@ -78,13 +78,21 @@ void cameraLoop(HomeState& home) {
         ai.camera_ok = true;
         ai.time_ms = nowMs();
 
-        // 1. YOLO 找人
-        cv::Rect person_box;
+        // 1. YOLO 找人，並用肩膀和臀部的位置算出胸前的範圍
+        cv::Rect person_box, chest;
 #ifdef HAVE_TENSORRT
         Person person;
         if (yolo_ok && yolo.infer(frame, 0.45f, person)) {
             ai.person = true;
             person_box = person.box;
+            const Keypoint &left = person.kp[L_SHO], &right = person.kp[R_SHO];
+            const Keypoint &left_hip = person.kp[L_HIP], &right_hip = person.kp[R_HIP];
+            if (std::min(left.conf, right.conf) > 0.5f) {
+                float x = std::min(left.x, right.x), width = std::abs(left.x - right.x);
+                float y = std::min(left.y, right.y), height = width * 1.5f; // 看不到臀部時用肩寬估計
+                if (std::min(left_hip.conf, right_hip.conf) > 0.5f) height = std::max(left_hip.y, right_hip.y) - y;
+                chest = cv::Rect(x, y, width, height);
+            }
         }
 #endif
 
@@ -126,12 +134,12 @@ void cameraLoop(HomeState& home) {
         }
         ai.motion = motion_area > 3500;
 
-        // 4. 識別證要在這個人身上才算數（綠框），背景的同色物品不算
+        // 4. 識別證要掛在胸前才算數（綠框），旁邊的同色物品不算
         cv::findContours(badge_mask, shapes, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
         for (const auto& shape : shapes) {
             cv::Rect r = cv::boundingRect(shape);
             cv::Point center(r.x + r.width / 2, r.y + r.height / 2);
-            if (cv::contourArea(shape) <= 900 || !ai.person || !person_box.contains(center)) continue;
+            if (cv::contourArea(shape) <= 900 || !chest.contains(center)) continue;
             ai.badge = true;
             cv::rectangle(frame, r, cv::Scalar(106, 166, 47), 3);
         }
