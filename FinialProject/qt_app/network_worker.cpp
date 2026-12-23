@@ -1,210 +1,121 @@
-#include "network_worker.h"
+#include "workers.h"
+#include "actions.h"
 #include "../drivers/smart_home_ioctl.h"
 
-#include <arpa/inet.h>
-#include <chrono>
-#include <cstdio>
-#include <cstring>
 #include <netdb.h>
 #include <sstream>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <thread>
 #include <unistd.h>
 
-NetworkWorker::NetworkWorker(SharedSystemState& state, HardwareInterface& hw)
-    : state_(state), hw_(hw) {}
-
-bool NetworkWorker::httpRequest(const std::string& host, int port,
-                                const std::string& method, const std::string& path,
-                                const std::string& body, std::string& response_body) {
-    struct addrinfo hints{}, *res = nullptr;
+// 送出一次 HTTP POST，成功時把回應內容放進 reply
+static bool post(const std::string& host, const std::string& path, const std::string& body,
+                 std::string& reply) {
+    addrinfo hints = {}, *address = nullptr;
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host.c_str(), "8080", &hints, &address) != 0) return false;
 
-    char port_str[16];
-    std::snprintf(port_str, sizeof(port_str), "%d", port);
+    int sock = socket(address->ai_family, address->ai_socktype, address->ai_protocol);
+    timeval timeout = {1, 500000};
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+    setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+    bool ok = connect(sock, address->ai_addr, address->ai_addrlen) == 0;
+    freeaddrinfo(address);
 
-    if (::getaddrinfo(host.c_str(), port_str, &hints, &res) != 0 || !res) {
-        return false;
-    }
+    std::string request = "POST " + path + " HTTP/1.1\r\nHost: " + host +
+                          "\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: " +
+                          std::to_string(body.size()) + "\r\n\r\n" + body;
+    ok = ok && send(sock, request.data(), request.size(), 0) == (ssize_t)request.size();
 
-    int sock = ::socket(res->ai_family, res->ai_socktype, res->ai_protocol);
-    if (sock < 0) {
-        ::freeaddrinfo(res);
-        return false;
-    }
+    std::string response;
+    char part[1024];
+    ssize_t n;
+    while (ok && (n = recv(sock, part, sizeof(part), 0)) > 0) response.append(part, n);
+    close(sock);
 
-    struct timeval tv{1, 500000}; // 1.5s timeout
-    ::setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-    ::setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-
-    if (::connect(sock, res->ai_addr, res->ai_addrlen) < 0) {
-        ::close(sock);
-        ::freeaddrinfo(res);
-        return false;
-    }
-    ::freeaddrinfo(res);
-
-    std::ostringstream req;
-    req << method << " " << path << " HTTP/1.1\r\n"
-        << "Host: " << host << ":" << port << "\r\n"
-        << "Connection: close\r\n";
-    if (!body.empty()) {
-        req << "Content-Type: application/json\r\n"
-            << "Content-Length: " << body.size() << "\r\n";
-    }
-    req << "\r\n" << body;
-
-    std::string req_str = req.str();
-    size_t sent = 0;
-    while (sent < req_str.size()) {
-        ssize_t n = ::send(sock, req_str.data() + sent, req_str.size() - sent, 0);
-        if (n <= 0) {
-            ::close(sock);
-            return false;
-        }
-        sent += static_cast<size_t>(n);
-    }
-
-    std::string raw;
-    char buf[1024];
-    while (true) {
-        ssize_t n = ::recv(sock, buf, sizeof(buf), 0);
-        if (n <= 0) break;
-        raw.append(buf, static_cast<size_t>(n));
-    }
-    ::close(sock);
-
-    size_t hdr_end = raw.find("\r\n\r\n");
-    if (hdr_end == std::string::npos) {
-        return false;
-    }
-    response_body = raw.substr(hdr_end + 4);
+    size_t header_end = response.find("\r\n\r\n");
+    if (response.compare(0, 12, "HTTP/1.1 200") != 0 || header_end == std::string::npos) return false;
+    reply = response.substr(header_end + 4);
     return true;
 }
 
-void NetworkWorker::run() {
-    while (state_.running.load()) {
-        std::string host;
-        int port;
-        bool do_req = false;
-        bool do_reset = false;
-        std::string status_json;
-
+// 每 0.3 秒輪詢手機伺服器：上傳狀態、確認授權結果、執行手機按下的指令
+void networkLoop(HomeState& home, Hardware& hw) {
+    while (home.running) {
+        std::string host, reply;
+        std::ostringstream json;
+        bool asked, reset;
         {
-            std::lock_guard<std::mutex> lk(state_.state_mutex);
-            host = state_.server_host;
-            port = state_.server_port;
-            do_req = state_.auth_request_trigger;
-            do_reset = state_.auth_reset_trigger;
-            state_.auth_request_trigger = false;
-            state_.auth_reset_trigger = false;
-
-            std::ostringstream js;
-            js << "{"
-               << "\"mode\":\"" << homeModeCode(state_.mode) << "\","
-               << "\"vaultLocked\":" << (state_.vault_locked ? "true" : "false") << ","
-               << "\"alarmActive\":" << (state_.alarm_active ? "true" : "false") << ","
-               << "\"adcValue\":" << state_.adc_value << ","
-               << "\"nightMode\":" << (state_.night_mode ? "true" : "false") << ","
-               << "\"aiBadgeDetected\":" << (state_.ai_badge_detected ? "true" : "false") << ","
-               << "\"aiMotionDetected\":" << (state_.ai_motion_detected ? "true" : "false") << ","
-               << "\"leds\":["
-               << (state_.led_physical[0] ? "true" : "false") << ","
-               << (state_.led_physical[1] ? "true" : "false") << ","
-               << (state_.led_physical[2] ? "true" : "false") << ","
-               << (state_.led_physical[3] ? "true" : "false")
-               << "]}";
-            status_json = js.str();
+            std::lock_guard<std::mutex> guard(home.lock);
+            const char* modes[] = {"HOME", "THEATER", "AWAY"};
+            const char* vaults[] = {"LOCKED", "WAITING", "UNLOCKED"};
+            host = home.server;
+            asked = home.ask_phone;
+            reset = home.reset_phone;
+            json << std::boolalpha << "{\"ask\":" << asked << ",\"reset\":" << reset
+                 << ",\"status\":{\"mode\":\"" << modes[(int)home.mode]
+                 << "\",\"vault\":\"" << vaults[(int)home.vault]
+                 << "\",\"doorOpen\":" << home.door_open << ",\"alarm\":" << home.alarm
+                 << ",\"night\":" << home.night << ",\"light\":" << home.light
+                 << ",\"humidity\":" << home.humidity << ",\"temperature\":" << home.temperature
+                 << ",\"leds\":" << home.leds << ",\"message\":\"" << home.message << "\"}}";
         }
 
-        std::string resp;
-        if (do_reset) {
-            httpRequest(host, port, "POST", "/api/auth/reset", "{}", resp);
-        }
-        if (do_req) {
-            httpRequest(host, port, "POST", "/api/auth/request", "{}", resp);
-        }
+        bool ok = post(host, "/api/console", json.str(), reply);
 
-        // Push live telemetry
-        bool ok = httpRequest(host, port, "POST", "/api/system/status", status_json, resp);
-
-        // Poll remote authorization status
-        std::string auth_resp;
-        bool auth_ok = httpRequest(host, port, "GET", "/api/auth/status", "", auth_resp);
-
-        bool should_try_unlock = false;
-        std::string pwd_to_try;
-        bool remote_auth = false;
-        bool ai_ok = false;
-
+        bool try_unlock = false;
+        std::string password;
         {
-            std::lock_guard<std::mutex> lk(state_.state_mutex);
-            state_.server_connected = (ok && auth_ok);
-            if (auth_ok) {
-                bool r_auth = (auth_resp.find("\"authorized\":true") != std::string::npos);
-                bool r_pend = (auth_resp.find("\"pending\":true") != std::string::npos);
-                bool r_deny = (auth_resp.find("\"denied\":true") != std::string::npos);
+            std::lock_guard<std::mutex> guard(home.lock);
+            home.server_ok = ok;
+            if (ok && asked) home.ask_phone = false; // 確定送到才清除，斷線時會自動重送
+            if (ok && reset) home.reset_phone = false;
 
-                state_.remote_authorized = r_auth;
-                state_.remote_pending = r_pend;
-                state_.remote_denied = r_deny;
-
-                if (state_.vault_state == VaultAuthState::WAITING_REMOTE) {
-                    if (r_deny) {
-                        state_.vault_state = VaultAuthState::DENIED;
-                        state_.alarm_active = true;
-                        state_.led_behaviors[1] = LedBehavior::OFF;
-                        state_.led_behaviors[3] = LedBehavior::BLINK_FAST;
-                        state_.status_message = "遠端家人已拒絕授權！觸發警戒";
-                    } else if (r_auth) {
-                        // Remote authorized! Check AI condition if camera is active
-                        bool ai_pass = !state_.camera_active ||
-                                       (state_.ai_badge_detected && !state_.ai_motion_detected);
-                        if (ai_pass) {
-                            should_try_unlock = true;
-                            pwd_to_try = state_.pending_password;
-                            remote_auth = true;
-                            ai_ok = true;
-                        } else if (state_.ai_motion_detected) {
-                            state_.status_message = "遠端已授權，但 AI 偵測到異常動態闖入！暫緩開鎖";
-                            state_.led_behaviors[3] = LedBehavior::BLINK_FAST;
-                        } else {
-                            state_.status_message = "遠端已授權，等待 AI 攝影機確認合法識別證顏色...";
-                        }
-                    }
+            // ask_phone 還在，表示這次回應不是針對最新的請求，先不處理
+            if (ok && home.vault == VaultState::WAITING && !home.ask_phone) {
+                if (reply.find("\"auth\":\"denied\"") != std::string::npos) {
+                    home.vault = VaultState::LOCKED;
+                    home.reset_phone = true;
+                    home.alarm = true;
+                    home.message = "授權被拒絕，已發出警報";
+                } else if (reply.find("\"auth\":\"authorized\"") != std::string::npos) {
+                    std::string problem = aiProblem(home.ai, nowMs());
+                    home.phone_ok = true;
+                    try_unlock = problem.empty();
+                    password = home.password;
+                    if (!try_unlock) home.message = "已授權，AI 驗證中：" + problem;
                 }
             }
         }
 
-        if (should_try_unlock) {
-            int res = hw_.vaultUnlock(pwd_to_try, remote_auth, ai_ok);
-            std::lock_guard<std::mutex> lk(state_.state_mutex);
-            if (res == VAULT_RES_OK) {
-                state_.vault_state = VaultAuthState::UNLOCKED;
-                state_.vault_locked = false;
-                state_.alarm_active = false;
-                state_.led_behaviors[0] = LedBehavior::STEADY;
-                state_.led_behaviors[1] = LedBehavior::OFF;
-                state_.led_behaviors[2] = LedBehavior::STEADY;
-                state_.led_behaviors[3] = LedBehavior::OFF;
-                state_.status_message = "雙重驗證 + AI 視覺通過！已發送 ioctl 解鎖保險室";
-                state_.auth_reset_trigger = true;
-            } else if (res == VAULT_RES_WRONG_PWD) {
-                state_.vault_state = VaultAuthState::DENIED;
-                state_.alarm_active = true;
-                state_.led_behaviors[1] = LedBehavior::OFF;
-                state_.led_behaviors[3] = LedBehavior::BLINK_FAST;
-                state_.status_message = "底層驅動驗證失敗：密碼錯誤 (已寫入黑盒子)";
-                state_.auth_reset_trigger = true;
-            } else {
-                state_.vault_state = VaultAuthState::DENIED;
-                state_.led_behaviors[1] = LedBehavior::OFF;
-                state_.led_behaviors[3] = LedBehavior::BLINK_SLOW;
-                state_.status_message = "底層驅動驗證失敗 (已寫入黑盒子)";
-            }
+        // 密碼、授權、AI 三項都通過，才對驅動程式送出解鎖
+        if (try_unlock) {
+            int result = hw.unlock(password, true, true);
+            std::lock_guard<std::mutex> guard(home.lock);
+            home.vault = result == VAULT_OK ? VaultState::UNLOCKED : VaultState::LOCKED;
+            home.door_open = result == VAULT_OK;
+            home.reset_phone = true;
+            home.message = result == VAULT_OK ? "三重驗證通過，保險室已開門" : "驅動程式拒絕解鎖";
         }
 
+        // 依序執行手機送來的指令，格式為 "commands":["door_open","alarm_off"]
+        size_t start = reply.find("\"commands\":[");
+        if (ok && start != std::string::npos) {
+            std::istringstream list(reply.substr(start + 12));
+            std::string command;
+            while (std::getline(list, command, '"')) {
+                if (command == "mode_home") setMode(home, HomeMode::HOME);
+                else if (command == "mode_theater") setMode(home, HomeMode::THEATER);
+                else if (command == "mode_away") setMode(home, HomeMode::AWAY);
+                else if (command == "door_open") setDoor(home, hw, true);
+                else if (command == "door_close") setDoor(home, hw, false);
+                else if (command == "lock") lockVault(home, hw);
+                else if (command == "alarm_on") setAlarm(home, true);
+                else if (command == "alarm_off") setAlarm(home, false);
+            }
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(300));
     }
 }

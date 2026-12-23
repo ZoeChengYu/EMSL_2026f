@@ -75,6 +75,7 @@ struct spi_private {
 /*  Kernel-space file I/O helpers (Linux 4.9)                         */
 /* ------------------------------------------------------------------ */
 
+/* 開啟一個 sysfs 檔案並寫入文字 */
 static int sysfs_write_str(const char *path, const char *val, size_t len)
 {
     struct file *fp;
@@ -95,7 +96,7 @@ static int sysfs_write_str(const char *path, const char *val, size_t len)
     return (ret == (ssize_t)len) ? 0 : (ret < 0 ? (int)ret : -EIO);
 }
 
-/* file_transfer: read or write one char to an already-opened file */
+/* 對已開啟的檔案讀或寫一個字元 */
 static ssize_t file_transfer(struct file *fp, char *ch, size_t len,
                              bool write_mode)
 {
@@ -120,6 +121,7 @@ static ssize_t file_transfer(struct file *fp, char *ch, size_t len,
 }
 
 /* Write a GPIO pin value (0 or 1) */
+/* 把指定腳位設為高或低電位 */
 static int pin_write(int index, int value)
 {
     char ch = value ? '1' : '0';
@@ -128,6 +130,7 @@ static int pin_write(int index, int value)
 }
 
 /* Read a GPIO pin value, returns 0 or 1, or negative error */
+/* 讀取指定腳位的電位 */
 static int pin_read(int index)
 {
     char ch;
@@ -142,6 +145,7 @@ static int pin_read(int index)
 /*  GPIO export / direction helpers                                   */
 /* ------------------------------------------------------------------ */
 
+/* 向系統申請使用 GPIO */
 static int export_gpio(int gpio_num)
 {
     char num[8];
@@ -149,6 +153,7 @@ static int export_gpio(int gpio_num)
     return sysfs_write_str(GPIO_EXPORT_PATH, num, len);
 }
 
+/* 歸還 GPIO */
 static void unexport_gpio(int gpio_num)
 {
     char num[8];
@@ -156,6 +161,7 @@ static void unexport_gpio(int gpio_num)
     sysfs_write_str(GPIO_UNEXPORT_PATH, num, len);
 }
 
+/* 設定 GPIO 為輸入或輸出 */
 static int set_gpio_direction(int gpio_num, const char *dir)
 {
     char path[64];
@@ -163,6 +169,7 @@ static int set_gpio_direction(int gpio_num, const char *dir)
     return sysfs_write_str(path, dir, strlen(dir));
 }
 
+/* 設定 GPIO 電位是否反相 */
 static int set_active_low(int gpio_num, int val)
 {
     char path[64];
@@ -171,6 +178,7 @@ static int set_active_low(int gpio_num, int val)
     return sysfs_write_str(path, &ch, 1);
 }
 
+/* 開啟 GPIO 的 value 檔案，之後用來讀寫電位 */
 static struct file *open_gpio_value(int gpio_num)
 {
     char path[64];
@@ -182,6 +190,7 @@ static struct file *open_gpio_value(int gpio_num)
 /*  Software SPI: readadc                                             */
 /* ------------------------------------------------------------------ */
 
+/* 用軟體 SPI 向 MCP3008 讀取一個通道，結果為 0~1023 */
 static int readadc(int adcnum, unsigned int *value)
 {
     int i, ret, bit;
@@ -259,6 +268,7 @@ cs_high:
 /*  file_operations                                                   */
 /* ------------------------------------------------------------------ */
 
+/* 開啟裝置時準備讀取用的暫存空間 */
 static int demo_open(struct inode *inode, struct file *file)
 {
     struct spi_private *ctx;
@@ -274,6 +284,7 @@ static int demo_open(struct inode *inode, struct file *file)
     return 0;
 }
 
+/* 關閉裝置時釋放暫存空間 */
 static int demo_release(struct inode *inode, struct file *file)
 {
     pr_info("spi_demo: Enter Release function\n");
@@ -281,14 +292,13 @@ static int demo_release(struct inode *inode, struct file *file)
     return 0;
 }
 
+/* 每次重新讀取都取一筆新的光敏數值，以文字回傳 */
 static ssize_t demo_read(struct file *file, char __user *buf,
                          size_t count, loff_t *pos)
 {
     struct spi_private *ctx = file->private_data;
     int ret;
     size_t bytes;
-
-    pr_info("spi_demo: Enter Read function\n");
 
     mutex_lock(&spi_mutex);
 
@@ -339,6 +349,7 @@ static const struct file_operations demo_fops = {
 /*  Module init / exit                                                */
 /* ------------------------------------------------------------------ */
 
+/* 載入驅動：設定 4 支 SPI 腳位並註冊裝置 */
 static int __init spi_demo_init(void)
 {
     int i, ret;
@@ -422,6 +433,7 @@ cleanup:
     return ret;
 }
 
+/* 卸載驅動：關閉並歸還腳位 */
 static void __exit spi_demo_exit(void)
 {
     int i;

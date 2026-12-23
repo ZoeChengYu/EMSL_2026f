@@ -1,77 +1,43 @@
-#ifndef MAINWINDOW_H
-#define MAINWINDOW_H
+// mainwindow.h - 中控台主畫面
+#pragma once
 
-#include <QMainWindow>
-#include <QLabel>
-#include <QLineEdit>
-#include <QPushButton>
-#include <QProgressBar>
-#include <QPlainTextEdit>
-#include <QSpinBox>
-#include <QComboBox>
 #include <QCheckBox>
-#include <QTimer>
+#include <QLabel>
+#include <QMainWindow>
+#include <QPushButton>
+#include <QTableWidget>
+#include <QTabWidget>
 
-#include "hw_interface.h"
-#include "system_state.h"
+#include "hardware.h"
+#include "home_state.h"
+#include "house_view.h"
 
 class MainWindow : public QMainWindow {
-    Q_OBJECT
-
 public:
-    MainWindow(SharedSystemState& state, HardwareInterface& hw, QWidget* parent = nullptr);
-    ~MainWindow() override;
-
-private slots:
-    void onUiTick();
-    void onModeHome();
-    void onModeTheater();
-    void onModeAway();
-    void onModeVaultUnlock();
-    void onVaultLockReset();
-    void onSubmitPassword();
-    void onRefreshBlackBox();
-    void onClearBlackBox();
-    void onToggleCamera(bool checked);
+    MainWindow(HomeState& home, Hardware& hw);
 
 private:
-    SharedSystemState& state_;
-    HardwareInterface& hw_;
+    QWidget* makeVaultCard();
+    QWidget* makeTabs();
+    void askPassword();
+    void applyTheme(bool night);
+    void refresh();
+    void refreshLog();
 
-    QTimer* ui_timer_ = nullptr;
+    HomeState& home_;
+    Hardware& hw_;
+    bool night_theme_ = false;
+    QString last_log_;
 
-    // Status header
-    QLabel* lbl_drv_status_ = nullptr;
-    QLabel* lbl_srv_status_ = nullptr;
-    QLabel* lbl_banner_msg_ = nullptr;
-
-    // Data inputs
-    QLineEdit* edit_password_ = nullptr;
-    QSpinBox* spin_dusk_ = nullptr;
-    QComboBox* combo_badge_ = nullptr;
-    QLineEdit* edit_server_host_ = nullptr;
-
-    // Digital outputs
-    QLabel* lbl_mode_ = nullptr;
-    QLabel* lbl_door_ = nullptr;
-    QLabel* lbl_alarm_ = nullptr;
-    QLabel* lbl_led_[4] = {nullptr, nullptr, nullptr, nullptr};
-
-    // Photoresistor MCP3008
-    QProgressBar* bar_adc_ = nullptr;
-    QLabel* lbl_adc_info_ = nullptr;
-
-    // Camera & AI
-    QLabel* lbl_camera_ = nullptr;
-    QLabel* lbl_ai_info_ = nullptr;
-    QPushButton* btn_cam_toggle_ = nullptr;
-    QCheckBox* chk_auto_cam_ = nullptr;
-
-    // Black Box System Log
-    QPlainTextEdit* txt_blackbox_ = nullptr;
-
-    void setupUi();
-    void applyDarkTheme();
+    HouseView* house_;
+    QLabel *driver_pill_, *light_pill_, *server_pill_, *camera_pill_;
+    QPushButton *mode_buttons_[3], *unlock_button_;
+    QLabel *light_value_, *light_note_, *humidity_value_, *humidity_note_;
+    QLabel *temperature_value_, *temperature_note_, *leds_;
+    QLabel *vault_title_, *steps_[3];
+    QPushButton *door_button_, *lock_button_, *alarm_button_;
+    QTabWidget* tabs_;
+    QLabel *video_, *ai_text_, *threshold_text_;
+    QCheckBox* camera_box_;
+    QTableWidget* log_table_;
 };
-
-#endif // MAINWINDOW_H

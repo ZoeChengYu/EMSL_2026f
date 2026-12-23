@@ -1,50 +1,39 @@
 cmake_minimum_required(VERSION 3.5)
-project(AlphaSmartHome VERSION 1.0 LANGUAGES CXX)
+project(AlphaSmartHome LANGUAGES CXX)
 
-set(CMAKE_AUTOMOC ON)
 set(CMAKE_CXX_STANDARD 14)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
 
-find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets)
-find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets)
+find_package(Qt5 REQUIRED COMPONENTS Widgets)
 find_package(OpenCV REQUIRED)
 find_package(Threads REQUIRED)
 
+# 中控台
 add_executable(alpha_smart_home
-    main.cpp
-    mainwindow.cpp
-    mainwindow.h
-    hw_interface.cpp
-    hw_interface.h
-    network_worker.cpp
-    network_worker.h
-    sensor_worker.cpp
-    sensor_worker.h
-    camera_ai_worker.cpp
-    camera_ai_worker.h
-    system_state.h
-)
+    main.cpp mainwindow.cpp house_view.cpp actions.cpp hardware.cpp
+    sensor_worker.cpp network_worker.cpp camera_worker.cpp)
+target_include_directories(alpha_smart_home PRIVATE ${OpenCV_INCLUDE_DIRS})
+target_link_libraries(alpha_smart_home PRIVATE Qt5::Widgets ${OpenCV_LIBS} Threads::Threads)
 
-target_include_directories(alpha_smart_home PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_CURRENT_SOURCE_DIR}/../drivers
-    ${OpenCV_INCLUDE_DIRS}
-)
+# YOLO 使用 JetPack 內建的 TensorRT 與 CUDA，程式與 Lab9 相同
+find_path(NVINFER_INCLUDE NvInfer.h)
+find_library(NVINFER_LIB nvinfer)
+find_path(CUDA_INCLUDE cuda_runtime_api.h PATHS /usr/local/cuda/include)
+find_library(CUDART_LIB cudart PATHS /usr/local/cuda/lib64)
+if(NVINFER_INCLUDE AND NVINFER_LIB AND CUDA_INCLUDE AND CUDART_LIB)
+    target_sources(alpha_smart_home PRIVATE yolo_pose.cpp)
+    target_compile_definitions(alpha_smart_home PRIVATE
+        HAVE_TENSORRT MODEL_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../models")
+    target_include_directories(alpha_smart_home PRIVATE ${CUDA_INCLUDE})
+    target_link_libraries(alpha_smart_home PRIVATE ${NVINFER_LIB} ${CUDART_LIB})
+else()
+    message(WARNING "找不到 TensorRT 或 CUDA：YOLO 停用，保險室將無法解鎖")
+endif()
 
-target_link_libraries(alpha_smart_home PRIVATE
-    Qt${QT_VERSION_MAJOR}::Widgets
-    ${OpenCV_LIBS}
-    Threads::Threads
-)
-
-# Optional headless CLI test tool for kernel driver ioctl + read verification
-add_executable(test_cli
-    test_cli.cpp
-    hw_interface.cpp
-    hw_interface.h
-)
-target_include_directories(test_cli PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_CURRENT_SOURCE_DIR}/../drivers
-)
-target_link_libraries(test_cli PRIVATE Threads::Threads)
+# 測試程式
+add_executable(test_rules test_rules.cpp)
+add_executable(test_driver test_driver.cpp hardware.cpp)
+target_link_libraries(test_driver PRIVATE Threads::Threads)

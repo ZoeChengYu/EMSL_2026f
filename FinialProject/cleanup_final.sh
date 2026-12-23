@@ -1,6 +1,6 @@
 #!/bin/bash
-# cleanup_final.sh - Unload Kernel Drivers and remove /dev nodes
-sudo rm -f /dev/smart_home /dev/spi_demo
+# cleanup_final.sh - 卸載驅動程式並移除裝置檔
 sudo rmmod smart_home_drv 2>/dev/null || true
 sudo rmmod spi_demo 2>/dev/null || true
-echo "Cleaned up /dev/smart_home, /dev/spi_demo and kernel modules."
+sudo rm -f /dev/spi_demo
+echo "驅動程式已卸載"
