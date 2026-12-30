@@ -5,9 +5,10 @@
 110
 
 # keyword
+
 步驟 2：查詢分配到的 Major 編號並建立 /dev/demo 節點
 
-``` bash
+```bash
 # 1. 查詢 demo 驅動的主編號
 grep -w demo /proc/devices
 
@@ -21,10 +22,11 @@ ls -l /dev/demo
 ```
 
 WiFi LINK
+
 ```bash
 sudo nmcli device status
-nmcli device wifi rescan
-nmcli device wifi list
-nmcli device wifi connect "wifi name" password "wifi password"
+sudo nmcli device wifi rescan
+sudo nmcli device wifi list
+sudo nmcli --ask device wifi connect "你的 Wi-Fi 名稱"
 hostname -I
 ```
