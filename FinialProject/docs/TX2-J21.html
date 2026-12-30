@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jetson TX2｜J21 接線核對</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:24px;max-width:920px;background:#f5f6f2;color:#162f36;font:16px/1.65 system-ui,"PingFang TC",sans-serif}h1{font-size:28px;margin:0}h2{font-size:20px;margin:0 0 10px}a{color:#065e90}p{margin:8px 0}article,section{background:white;border:1px solid #d8dfdc;padding:18px;border-radius:14px;margin-top:16px}
+main{display:grid;grid-template-columns:315px 1fr;gap:18px}aside{background:#fff1dc;color:#792d12;padding:10px 16px;margin-top:12px;border-left:4px solid #cc5731}
+#pins{display:grid;grid-template-columns:1fr 1fr;gap:3px 5px;margin-top:8px}#pins div{display:flex;justify-content:flex-end;align-items:center;gap:8px;font-weight:600;font-size:14px}#pins div:nth-child(even){flex-direction:row-reverse}b{background:#e8edee;color:#52676e;width:34px;line-height:28px;display:inline-block;text-align:center;border-radius:6px}#pins div:first-child span:before{content:"▶ ";font-size:12px} .s b,.s strong{background:#096877;color:white}.g b,.g strong{background:#323948;color:white}.v b,.v strong{background:#b73337;color:white}.b b{background:#6241a9;color:white}.bad b{color:#8d4117;background:#ffe3c8}.alt b{background:#caeeec;color:#145963}strong{display:inline-block;padding:1px 7px;border-radius:5px;min-width:72px;text-align:center}small,footer{color:#516870;font-size:14px}footer{margin-top:20px} .path{padding:10px 12px;background:#f1edf9;color:#472b7f;border-radius:8px;font-weight:600}
+@media(max-width:710px){main{display:flex;flex-direction:column-reverse;gap:0}body{padding:14px}section,article{padding:14px}h1{font-size:23px}}@media print{body{padding:0}main{grid-template-columns:305px 1fr}*{print-color-adjust:exact}}
+</style>
+<header><small>JETSON TX2　/　J21　/　實體腳號</small><h1>智慧宅接線核對</h1>
+<aside>先正常關機，拔除板子與外接電源，再換線。請先確認馬達轉臂周圍沒有障礙物。警報由紅燈、手機與中控台顯示。</aside></header>
+<main><article><h2>J21 排針正面俯視</h2><small>對齊白色三角形旁的第 1 腳。左欄奇數，右欄偶數，灰色腳位維持原狀。</small>
+<div id="pins"><div class="v"><span>3.3 V</span><b>1</b></div><div class="bad"><span>5 V</span><b>2</b></div>
+<div class=""><span></span><b>3</b></div><div class="bad"><span>5 V</span><b>4</b></div>
+<div class=""><span></span><b>5</b></div><div class="g"><span>GND</span><b>6</b></div>
+<div class=""><span></span><b>7</b></div><div class=""><span></span><b>8</b></div>
+<div class="g"><span>GND</span><b>9</b></div><div class=""><span></span><b>10</b></div>
+<div class=""><span></span><b>11</b></div><div class=""><span></span><b>12</b></div>
+<div class="b"><span>馬達 PWM</span><b>13</b></div><div class="g"><span>GND</span><b>14</b></div>
+<div class=""><span></span><b>15</b></div><div class=""><span></span><b>16</b></div>
+<div class="v"><span>3.3 V</span><b>17</b></div><div class=""><span></span><b>18</b></div>
+<div class="s"><span>DIN · 429</span><b>19</b></div><div class="g"><span>GND</span><b>20</b></div>
+<div class="s"><span>DOUT · 428</span><b>21</b></div><div class="alt"><span>綠燈 · 254</span><b>22</b></div>
+<div class="s"><span>CLK · 427</span><b>23</b></div><div class="s"><span>CS · 430</span><b>24</b></div>
+<div class="g"><span>GND</span><b>25</b></div><div class=""><span></span><b>26</b></div>
+<div class=""><span></span><b>27</b></div><div class=""><span></span><b>28</b></div>
+<div class="alt"><span>黃燈 · 398</span><b>29</b></div><div class="g"><span>GND</span><b>30</b></div>
+<div class=""><span></span><b>31</b></div><div class=""><span></span><b>32</b></div>
+<div class="alt"><span>藍燈 · 389</span><b>33</b></div><div class="g"><span>GND</span><b>34</b></div>
+<div class=""><span></span><b>35</b></div><div class=""><span></span><b>36</b></div>
+<div class="alt"><span>紅燈 · 388</span><b>37</b></div><div class=""><span></span><b>38</b></div>
+<div class="g"><span>GND</span><b>39</b></div><div class=""><span></span><b>40</b></div></div>
+</article>
+<div><section><h2>MG90S 伺服馬達</h2>
+<p class="path">橘線 → J21 第 13 腳（GPIO 397）</p>
+<p>紅線 → 符合馬達額定電壓及電流的電源正極<br>棕線 → 電源負極，與 TX2 共地</p>
+<p>依馬達原廠線色核對。中間的延長跳線可能換色，請逐條追到插頭另一端。馬達不能從 3.3 V 或 GPIO 取電。</p>
+<p>每 20 ms 一個控制脈衝。先關閉中控台。單獨測試關門可在 TX2 專案目錄執行 <code>./qt_app/build/test_driver --servo</code>。若已在關門位置，轉臂可能不會動。</p>
+</section>
+<section><h2>光敏電阻與四顆 LED</h2>
+<p>排針格內是 J21 實體腳號，名稱後的數字是 Linux GPIO。DIN、DOUT 以 MCP3008 為準，光敏分壓輸出接 CH0。</p>
+<p>綠燈亮表示運作中。黃燈恆亮表示照明，閃爍表示等待驗證。藍燈亮表示已解鎖。紅燈慢閃表示離家警戒，快閃表示警報。</p>
+<p><a href="../README.md">回到專案說明</a></p></section></div></main>
+<footer>核對資料　<a href="https://github.com/NVIDIA/jetson-gpio/blob/master/lib/python/Jetson/GPIO/gpio_pin_data.py#L250-L270">NVIDIA TX2 GPIO</a>　<a href="https://towerpro.com.tw/product/mg90s-3/">MG90S 規格</a></footer></html>

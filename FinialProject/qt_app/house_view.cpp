@@ -45,6 +45,14 @@ HouseView::HouseView() {
 
 // 設定房子要變成的樣子
 void HouseView::setScene(const QString& message, bool night, bool lamps, bool door_open, bool alarm) {
+    // 遠端展示省去整片天空的連續重繪，讓燈號和按鍵即時更新。
+    static const bool remote = qEnvironmentVariableIsSet("SMART_HOME_VNC");
+    if (remote && (night_on_ != night || lamps_on_ != lamps || door_on_ != door_open)) {
+        night_ = night;
+        lamps_ = lamps;
+        door_ = door_open;
+        update();
+    }
     if (message != message_ || alarm != alarm_) update();
     message_ = message;
     night_on_ = night;

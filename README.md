@@ -9,6 +9,8 @@
 | 想做的事 | 入口 |
 | --- | --- |
 | 安裝、接線、測試與排錯 | [FinialProject](FinialProject/README.md) |
+| 從 Mac 使用虛擬桌面 | [螢幕共享](FinialProject/docs/ScreenSharing.md) |
+| 進行實機展示 | [操作順序](FinialProject/docs/Demo.md) · [測試紀錄](FinialProject/docs/Verification.md) |
 | 核對課程要求 | [期末專題 PDF](PPT_Final/FinalProject2026_v3.pdf) |
 | 查閱相關實驗 | [Lab 7](Lab7/README.md) · [Lab 8](Lab8/Code/README.md) · [Lab 9](Lab9/README.md) |
 

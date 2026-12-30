@@ -1,6 +1,6 @@
 #!/bin/bash
 # setup_final.sh - 在 Jetson TX2 上編譯並載入驅動程式，再編譯 Qt 中控台
-# 驅動程式的參數可以接在後面，例如：./setup_final.sh vault_pwd=1234 buzzer_active_low=1
+# 驅動程式的參數可以接在後面，例如：./setup_final.sh servo_gpio=397
 set -e
 cd "$(dirname "$0")"
 

@@ -32,8 +32,6 @@ struct HomeData {
     int light_threshold = 410;
     bool dark_high = true;
     bool night = false;
-    int humidity = -1;
-    int temperature = -1;
     unsigned leds = 0;
 
     // 鏡頭與 AI

@@ -4,7 +4,7 @@
 //           POST /api/authorize  同意解鎖
 //           POST /api/deny       拒絕解鎖
 //           POST /api/command    遙控，內容為 {"command": "door_close"}
-//   中控台  POST /api/console    上傳狀態，並取回授權結果與手機指令（每 0.3 秒輪詢）
+//   中控台  POST /api/console    上傳狀態，並取回授權結果與手機指令（每 0.12 秒輪詢）
 
 const http = require("http");
 const fs = require("fs");

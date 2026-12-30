@@ -48,15 +48,11 @@ void lockVault(HomeState& home, Hardware& hw) {
     bool ok = hw.lock();
 
     std::lock_guard<std::mutex> guard(home.lock);
-    if (!ok) {
-        home.message = "上鎖失敗，驅動程式沒有回應";
-        return;
-    }
     home.vault = VaultState::LOCKED;
-    home.door_open = false;
+    if (ok) home.door_open = false;
     home.ask_phone = false;
     home.reset_phone = true;
-    home.message = "保險室已關門上鎖";
+    home.message = ok ? "已上鎖並送出關門指令" : "無法確認門已關上，請檢查伺服馬達和驅動紀錄";
 }
 
 // 開門或關門。能不能開由驅動程式決定，沒解鎖就會被拒絕
@@ -65,7 +61,9 @@ void setDoor(HomeState& home, Hardware& hw, bool open) {
 
     std::lock_guard<std::mutex> guard(home.lock);
     if (ok) home.door_open = open;
-    home.message = !ok ? "保險室還沒解鎖，不能開門" : open ? "門已打開" : "門已關上";
+    home.message = ok ? (open ? "已送出開門指令" : "已送出關門指令")
+                 : open && home.vault != VaultState::UNLOCKED ? "保險室還沒解鎖，不能開門"
+                 : "伺服馬達控制失敗，請檢查驅動紀錄";
 }
 
 // 手動開關警報。離家時解除警報，會重新倒數 10 秒再偵測

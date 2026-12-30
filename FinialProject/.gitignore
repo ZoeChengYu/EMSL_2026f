@@ -9,3 +9,4 @@ Module.symvers
 modules.order
 node_modules/
 .DS_Store
+.vscode/

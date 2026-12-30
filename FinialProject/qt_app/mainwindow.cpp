@@ -146,8 +146,6 @@ MainWindow::MainWindow(HomeState& home, Hardware& hw) : home_(home), hw_(hw) {
         sensors->addWidget(card, 1);
     };
     addSensor("光線", light_value_, light_note_);
-    addSensor("濕度", humidity_value_, humidity_note_);
-    addSensor("溫度", temperature_value_, temperature_note_);
     QLabel* led_note;
     addSensor("燈號", leds_, led_note);
     leds_->setObjectName("leds");
@@ -375,12 +373,6 @@ void MainWindow::refresh() {
     // 感測器，讀不到就顯示 --
     light_value_->setText(now.light < 0 ? "--" : QString::number(now.light));
     light_note_->setText(now.light < 0 ? "沒有讀到" : now.night ? "天黑了" : "白天");
-    humidity_value_->setText(now.humidity < 0 ? "--" : QString("%1%").arg(now.humidity));
-    humidity_note_->setText(now.humidity < 0 ? "沒有讀到" : now.humidity < 40 ? "偏乾"
-                            : now.humidity > 70 ? "偏濕" : "舒適");
-    temperature_value_->setText(now.humidity < 0 ? "--" : QString("%1°C").arg(now.temperature));
-    temperature_note_->setText(now.humidity < 0 ? "沒有讀到" : now.temperature < 18 ? "偏冷"
-                               : now.temperature > 28 ? "偏熱" : "舒適");
 
     // 和實體 LED 同步的四個燈號，暗的用灰色
     const char* led_names[] = {"系統&nbsp;&nbsp;&nbsp;", "照明<br>", "解鎖&nbsp;&nbsp;&nbsp;", "警報"};
@@ -415,7 +407,19 @@ void MainWindow::refresh() {
         if (now.frame.empty()) {
             video_->setText(now.camera_on ? "正在連接鏡頭…" : "鏡頭未開啟");
         } else {
+            // 只限制遠端預覽的傳輸量。相機取樣、YOLO 及驗證仍使用原始影格。
+            static const bool remote = qEnvironmentVariableIsSet("SMART_HOME_VNC");
+            static long long next_preview = 0;
+            if (remote && nowMs() < next_preview) return;
+            next_preview = nowMs() + 300;
             QImage image(now.frame.data, now.frame.cols, now.frame.rows, int(now.frame.step), QImage::Format_RGB888);
+            if (remote) {
+                const auto preview = image.scaled(208, 156, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+                                        .rgbSwapped().convertToFormat(QImage::Format_RGB16);
+                video_->setPixmap(QPixmap::fromImage(preview).scaled(video_->size(), Qt::KeepAspectRatio,
+                                                                     Qt::FastTransformation));
+                return;
+            }
             video_->setPixmap(QPixmap::fromImage(image.rgbSwapped())
                                   .scaled(video_->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
         }

@@ -16,9 +16,7 @@ public:
     int unlock(const std::string& password, bool remote_ok, bool ai_ok);
     bool lock();
     bool setDoor(bool open);
-    bool setAlarm(bool on);
     bool setLeds(unsigned mask);
-    bool readDht(int& humidity, int& temperature);
     int readLight();
     std::string readLog();
     void clearLog();

@@ -14,9 +14,8 @@ Hardware::Hardware() {
     if (light_fd_ < 0) std::perror("/dev/spi_demo");
 }
 
-// 結束程式時關掉警報和燈，再關閉驅動程式
+// 結束程式時關燈，再關閉驅動程式
 Hardware::~Hardware() {
-    setAlarm(false);
     setLeds(0);
     close(home_fd_);
     close(light_fd_);
@@ -53,28 +52,11 @@ bool Hardware::setDoor(bool open) {
     return ioctl(home_fd_, IOCTL_SET_DOOR, &value) == 0;
 }
 
-// 開始或停止蜂鳴器
-bool Hardware::setAlarm(bool on) {
-    std::lock_guard<std::mutex> guard(lock_);
-    int32_t value = on;
-    return ioctl(home_fd_, IOCTL_SET_ALARM, &value) == 0;
-}
-
 // 設定 4 顆 LED
 bool Hardware::setLeds(unsigned mask) {
     std::lock_guard<std::mutex> guard(lock_);
     uint32_t value = mask;
     return ioctl(home_fd_, IOCTL_SET_LEDS, &value) == 0;
-}
-
-// 讀取 DHT11 溫濕度，讀取失敗回傳 false
-bool Hardware::readDht(int& humidity, int& temperature) {
-    std::lock_guard<std::mutex> guard(lock_);
-    dht_reading dht = {};
-    if (ioctl(home_fd_, IOCTL_READ_DHT, &dht) < 0) return false;
-    humidity = dht.humidity;
-    temperature = dht.temperature;
-    return true;
 }
 
 // 讀取光敏電阻（0~1023），失敗回傳 -1

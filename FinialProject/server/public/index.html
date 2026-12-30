@@ -139,10 +139,8 @@
 </header>
 
 <main>
-  <section class="row">
+  <section>
     <div class="sensor">光線<b id="light">--</b><span id="lightNote"></span></div>
-    <div class="sensor">濕度<b id="humidity">--</b><span id="humidityNote"></span></div>
-    <div class="sensor">溫度<b id="temperature">--</b><span id="temperatureNote"></span></div>
   </section>
 
   <section>
@@ -184,7 +182,7 @@ const steps = document.querySelectorAll(".step");
 
 // 依照伺服器回傳的狀態更新整個頁面
 function show({ online, auth, status }) {
-  const home = online ? status : { mode: "", vault: "LOCKED", light: -1, humidity: -1, message: "中控台沒有連線" };
+  const home = online ? status : { mode: "", vault: "LOCKED", light: -1, message: "中控台沒有連線" };
   const waiting = home.vault === "WAITING";
   const unlocked = home.vault === "UNLOCKED";
   const asking = online && auth === "pending";
@@ -202,13 +200,8 @@ function show({ online, auth, status }) {
   $("message").textContent = home.message;
 
   // 感測器，讀不到就顯示 --
-  const noDht = home.humidity < 0;
   $("light").textContent = home.light < 0 ? "--" : home.light;
   $("lightNote").textContent = home.light < 0 ? "沒有讀到" : home.night ? "天黑了" : "白天";
-  $("humidity").textContent = noDht ? "--" : home.humidity + "%";
-  $("humidityNote").textContent = noDht ? "沒有讀到" : home.humidity < 40 ? "偏乾" : home.humidity > 70 ? "偏濕" : "舒適";
-  $("temperature").textContent = noDht ? "--" : home.temperature + "°C";
-  $("temperatureNote").textContent = noDht ? "沒有讀到" : home.temperature < 18 ? "偏冷" : home.temperature > 28 ? "偏熱" : "舒適";
 
   // 保險室進度
   $("vaultTitle").textContent = unlocked ? (home.doorOpen ? "保險室已開門" : "保險室已解鎖")
@@ -244,14 +237,14 @@ async function send(url, command) {
   }
 }
 
-// 每 0.5 秒讀取一次狀態
+// 前景每 0.2 秒更新，背景降低輪詢頻率。
 async function poll() {
   try {
     show(await (await fetch("/api/status")).json());
   } catch (error) {
     show({ online: false });
   }
-  setTimeout(poll, 500);
+  setTimeout(poll, document.hidden ? 1000 : 200);
 }
 
 document.querySelectorAll("[data-command]").forEach((button) => {

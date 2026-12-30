@@ -32,8 +32,7 @@ private:
     HouseView* house_;
     QLabel *driver_pill_, *light_pill_, *server_pill_, *camera_pill_;
     QPushButton *mode_buttons_[3], *unlock_button_;
-    QLabel *light_value_, *light_note_, *humidity_value_, *humidity_note_;
-    QLabel *temperature_value_, *temperature_note_, *leds_;
+    QLabel *light_value_, *light_note_, *leds_;
     QLabel *vault_title_, *steps_[3];
     QPushButton *door_button_, *lock_button_, *alarm_button_;
     QTabWidget* tabs_;

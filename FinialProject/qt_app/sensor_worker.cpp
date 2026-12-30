@@ -2,37 +2,29 @@
 
 #include <thread>
 
-// 每 125 毫秒跑一次：讀感測器、判斷天黑與闖入，再更新燈號和蜂鳴器
+// 光線每 50 毫秒取樣，燈號使用獨立的 125 毫秒節拍。
 void sensorLoop(HomeState& home, Hardware& hw) {
     unsigned last_leds = ~0u;
-    bool last_alarm = false;
-    int dht_failures = 0;
+    const auto start = nowMs();
 
-    for (int tick = 0; home.running; tick++) {
-        // 光敏電阻每 0.25 秒、DHT11 每 2 秒讀一次
-        int light = (tick % 2 == 0) ? hw.readLight() : -1;
-        int humidity = -1, temperature = -1;
-        bool read_dht = tick % 16 == 0;
-        if (read_dht) dht_failures = hw.readDht(humidity, temperature) ? 0 : dht_failures + 1;
+    while (home.running) {
+        const auto next = std::chrono::steady_clock::now() + std::chrono::milliseconds(50);
+        const int light = hw.readLight();
+        const int tick = int((nowMs() - start) / 125);
 
         unsigned leds;
         bool alarm;
         {
             std::lock_guard<std::mutex> guard(home.lock);
 
-            // DHT11 偶爾會讀失敗，連續 5 次才當作沒接上
-            if (read_dht && (dht_failures == 0 || dht_failures >= 5)) {
-                home.humidity = humidity;
-                home.temperature = temperature;
-            }
-
             if (light >= 0) {
                 bool was_night = home.night;
                 home.light = light;
                 home.night = isNight(light, home.light_threshold, home.dark_high, was_night);
-                if (home.night && !was_night) {
-                    if (home.auto_camera) home.camera_on = true;
-                    home.message = "天黑了，已開啟夜間照明與視覺警戒";
+                if (home.night && !was_night && home.auto_camera) home.camera_on = true;
+                if (home.night != was_night && home.mode == HomeMode::HOME &&
+                    !home.alarm && home.vault == VaultState::LOCKED) {
+                    home.message = home.night ? "天黑了，已開啟夜間照明" : "天亮了，已關閉夜間照明";
                 }
             }
 
@@ -49,7 +41,6 @@ void sensorLoop(HomeState& home, Hardware& hw) {
         }
 
         if (leds != last_leds && hw.setLeds(leds)) last_leds = leds;
-        if (alarm != last_alarm && hw.setAlarm(alarm)) last_alarm = alarm;
-        std::this_thread::sleep_for(std::chrono::milliseconds(125));
+        std::this_thread::sleep_until(next);
     }
 }

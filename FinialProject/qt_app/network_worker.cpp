@@ -41,7 +41,7 @@ static bool post(const std::string& host, const std::string& path, const std::st
     return true;
 }
 
-// 每 0.3 秒輪詢手機伺服器：上傳狀態、確認授權結果、執行手機按下的指令
+// 每 0.12 秒輪詢手機伺服器：上傳狀態、確認授權結果、執行手機按下的指令
 void networkLoop(HomeState& home, Hardware& hw) {
     while (home.running) {
         std::string host, reply;
@@ -59,7 +59,6 @@ void networkLoop(HomeState& home, Hardware& hw) {
                  << "\",\"vault\":\"" << vaults[(int)home.vault]
                  << "\",\"doorOpen\":" << home.door_open << ",\"alarm\":" << home.alarm
                  << ",\"night\":" << home.night << ",\"light\":" << home.light
-                 << ",\"humidity\":" << home.humidity << ",\"temperature\":" << home.temperature
                  << ",\"leds\":" << home.leds << ",\"message\":\"" << home.message << "\"}}";
         }
 
@@ -97,7 +96,9 @@ void networkLoop(HomeState& home, Hardware& hw) {
             home.vault = result == VAULT_OK ? VaultState::UNLOCKED : VaultState::LOCKED;
             home.door_open = result == VAULT_OK;
             home.reset_phone = true;
-            home.message = result == VAULT_OK ? "三重驗證通過，保險室已開門" : "驅動程式拒絕解鎖";
+            home.message = result == VAULT_OK ? "三重驗證通過，已送出開門指令"
+                         : result == VAULT_SERVO_ERROR ? "伺服馬達未就緒，未解鎖"
+                         : "驅動程式拒絕解鎖";
         }
 
         // 依序執行手機送來的指令，格式為 "commands":["door_open","alarm_off"]
@@ -116,6 +117,6 @@ void networkLoop(HomeState& home, Hardware& hw) {
                 else if (command == "alarm_off") setAlarm(home, false);
             }
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        std::this_thread::sleep_for(std::chrono::milliseconds(120));
     }
 }

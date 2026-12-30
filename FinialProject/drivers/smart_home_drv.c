@@ -1,17 +1,15 @@
 /*
  * smart_home_drv.c - 阿爾法智慧宅驅動程式 (/dev/smart_home)
  *
- *   硬體：4 顆 LED、伺服馬達（門）、蜂鳴器（警報）、DHT11（溫濕度）
+ *   硬體：4 顆 LED、伺服馬達（門）
  *   黑盒子：每次 ioctl 都記下時間、輸入的密碼與結果，用 read() 讀出
  *
  * 平台：Jetson TX2 / Linux 4.9 (L4T)
  */
-#include <linux/delay.h>
 #include <linux/fs.h>
 #include <linux/gpio.h>
 #include <linux/hrtimer.h>
 #include <linux/init.h>
-#include <linux/irqflags.h>
 #include <linux/kernel.h>
 #include <linux/ktime.h>
 #include <linux/miscdevice.h>
@@ -22,7 +20,6 @@
 #include <linux/time.h>
 #include <linux/timekeeping.h>
 #include <linux/uaccess.h>
-#include <linux/workqueue.h>
 
 #include "smart_home_ioctl.h"
 
@@ -33,19 +30,14 @@ module_param(vault_pwd, charp, 0600);
 MODULE_PARM_DESC(vault_pwd, "vault password");
 
 static int servo_gpio = 397;  /* J21 Pin 13 */
-static int buzzer_gpio = 296; /* J21 Pin 16 */
-static int dht_gpio = 396;    /* J21 Pin 7 */
 module_param(servo_gpio, int, 0444);
-module_param(buzzer_gpio, int, 0444);
-module_param(dht_gpio, int, 0444);
-
-static bool buzzer_active_low; /* 低電位觸發的蜂鳴器模組設為 1 */
-module_param(buzzer_active_low, bool, 0444);
 
 static int door_closed_us = 1000; /* 關門與開門的 PWM 脈波寬度（微秒） */
 static int door_open_us = 2000;
 module_param(door_closed_us, int, 0644);
 module_param(door_open_us, int, 0644);
+static bool close_on_load = true;
+module_param(close_on_load, bool, 0444);
 
 static int tz_hours = 8; /* 紀錄時間的時區，台灣為 +8 */
 module_param(tz_hours, int, 0644);
@@ -143,122 +135,62 @@ static int servo_us, servo_target_us;
 static int servo_hold;     /* 到位後再送幾個脈波才停，避免馬達抖動 */
 static bool servo_high;
 static bool servo_running;
+static u64 servo_rise_ns;
+static unsigned int servo_pulses, servo_last_us;
+module_param(servo_pulses, uint, 0444);
+module_param(servo_last_us, uint, 0444);
+MODULE_PARM_DESC(servo_pulses, "Completed pulses since the last door command");
+MODULE_PARM_DESC(servo_last_us, "Last high interval at GPIO writes, in microseconds");
 
 /* 計時器中斷：輪流送出脈波的高電位與低電位 */
 static enum hrtimer_restart servo_tick(struct hrtimer *timer)
 {
     int next_us;
 
-    if (!servo_high) {
-        servo_high = true;
+    servo_high = !servo_high;
+    gpio_set_value(servo_gpio, servo_high);
+    if (servo_high) {
+        servo_rise_ns = ktime_get_ns();
         next_us = servo_us;
     } else {
-        servo_high = false;
+        WRITE_ONCE(servo_last_us, div_u64(ktime_get_ns() - servo_rise_ns, NSEC_PER_USEC));
+        WRITE_ONCE(servo_pulses, servo_pulses + 1);
         next_us = 20000 - servo_us;
 
         if (servo_us < servo_target_us)
             servo_us = min(servo_us + 20, servo_target_us);
         else if (servo_us > servo_target_us)
             servo_us = max(servo_us - 20, servo_target_us);
-        else if (--servo_hold <= 0)
-            servo_running = false;
+        else if (--servo_hold <= 0) {
+            WRITE_ONCE(servo_running, false);
+            return HRTIMER_NORESTART;
+        }
     }
 
-    gpio_set_value(servo_gpio, servo_high);
-    if (!servo_running)
-        return HRTIMER_NORESTART;
-    hrtimer_forward_now(timer, ns_to_ktime(next_us * 1000));
+    /* 依實際切換時間排下一個邊緣，避免中斷延遲壓短高電位。 */
+    hrtimer_set_expires(timer, ktime_add_us(ktime_get(), next_us));
     return HRTIMER_RESTART;
 }
 
 /* 開門或關門，約 1 秒轉到位 */
-static void move_door(bool open)
+static int move_door(bool open)
 {
+    int target = open ? READ_ONCE(door_open_us) : READ_ONCE(door_closed_us);
+
     if (servo_gpio < 0)
-        return;
+        return -ENODEV;
+    if (target < 1000 || target > 2000)
+        return -ERANGE;
 
     hrtimer_cancel(&servo_timer);
     gpio_set_value(servo_gpio, 0);
-    servo_target_us = open ? door_open_us : door_closed_us;
+    servo_target_us = target;
+    WRITE_ONCE(servo_pulses, 0);
+    WRITE_ONCE(servo_last_us, 0);
     servo_hold = 25;
     servo_high = false;
-    servo_running = true;
-    hrtimer_start(&servo_timer, ns_to_ktime(NSEC_PER_MSEC), HRTIMER_MODE_REL);
-}
-
-/* ---------- 蜂鳴器：警報時每 0.25 秒響停一次 ---------- */
-
-static bool buzzer_on;
-
-/* 切換一次響或停，並排定下一次 */
-static void buzzer_beep(struct work_struct *work)
-{
-    buzzer_on = !buzzer_on;
-    gpio_set_value_cansleep(buzzer_gpio, buzzer_on != buzzer_active_low);
-    schedule_delayed_work(to_delayed_work(work), HZ / 4);
-}
-static DECLARE_DELAYED_WORK(buzzer_work, buzzer_beep);
-
-/* 開始或停止警報聲 */
-static void set_alarm(bool on)
-{
-    if (buzzer_gpio < 0)
-        return;
-
-    cancel_delayed_work_sync(&buzzer_work);
-    buzzer_on = false;
-    gpio_set_value_cansleep(buzzer_gpio, buzzer_active_low);
-    if (on)
-        schedule_delayed_work(&buzzer_work, 0);
-}
-
-/* ---------- DHT11 溫濕度 ---------- */
-
-/* 等待訊號變成指定電位，回傳等了幾微秒，逾時回傳 -1 */
-static int dht_wait(int level)
-{
-    u64 start = ktime_get_ns();
-
-    while (!!gpio_get_value(dht_gpio) != level) {
-        if (ktime_get_ns() - start > 200 * NSEC_PER_USEC)
-            return -1;
-    }
-    return div_u64(ktime_get_ns() - start, NSEC_PER_USEC);
-}
-
-/* 讀取一次 DHT11：送出起始訊號，再用高電位長短判斷 40 個位元 */
-static int read_dht(struct dht_reading *out)
-{
-    unsigned long flags;
-    u8 data[5] = { 0 };
-    int i, high_us = 0;
-
-    if (dht_gpio < 0)
-        return -ENODEV;
-    if (servo_running) /* 讀取時要關中斷，會讓馬達抖動，等門停了再讀 */
-        return -EBUSY;
-
-    gpio_direction_output(dht_gpio, 0);
-    msleep(20);
-    gpio_direction_input(dht_gpio);
-
-    local_irq_save(flags);
-    udelay(10); /* 等上拉電阻把訊號拉高，才不會誤判第一個位元 */
-    if (dht_wait(0) < 0 || dht_wait(1) < 0 || dht_wait(0) < 0)
-        high_us = -1;
-    for (i = 0; i < 40 && high_us >= 0; i++) {
-        high_us = dht_wait(1) < 0 ? -1 : dht_wait(0);
-        data[i / 8] = (data[i / 8] << 1) | (high_us > 45); /* 0 約 27us、1 約 70us */
-    }
-    local_irq_restore(flags);
-
-    if (high_us < 0)
-        return -ETIMEDOUT;
-    if (data[4] != (u8)(data[0] + data[1] + data[2] + data[3]))
-        return -EIO;
-
-    out->humidity = data[0];
-    out->temperature = data[2];
+    WRITE_ONCE(servo_running, true);
+    hrtimer_start(&servo_timer, ns_to_ktime(20 * NSEC_PER_MSEC), HRTIMER_MODE_REL);
     return 0;
 }
 
@@ -296,7 +228,6 @@ static long home_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
     void __user *user = (void __user *)arg;
     struct vault_request req;
-    struct dht_reading dht;
     char text[24];
     int value = 0;
     int i, ret = 0;
@@ -306,7 +237,7 @@ static long home_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
         if (copy_from_user(&req, user, sizeof(req)))
             return -EFAULT;
         req.password[MAX_PWD_LEN - 1] = '\0';
-    } else if (cmd == IOCTL_SET_DOOR || cmd == IOCTL_SET_ALARM || cmd == IOCTL_SET_LEDS) {
+    } else if (cmd == IOCTL_SET_DOOR || cmd == IOCTL_SET_LEDS) {
         if (copy_from_user(&value, user, sizeof(value)))
             return -EFAULT;
     }
@@ -329,18 +260,20 @@ static long home_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
         } else if (!req.ai_verified) {
             req.result = VAULT_NO_AI;
             add_log(&safe_log, "UNLOCK", req.password, "AI_NOT_VERIFIED");
+        } else if (move_door(true)) {
+            req.result = VAULT_SERVO_ERROR;
+            add_log(&safe_log, "UNLOCK", req.password, "FAILED:SERVO");
         } else {
             req.result = VAULT_OK;
             unlocked = true;
-            move_door(true);
             add_log(&safe_log, "UNLOCK", req.password, "SUCCESS");
         }
         break;
 
     case IOCTL_VAULT_LOCK:
         unlocked = false;
-        move_door(false);
-        add_log(&safe_log, "LOCK", "", "SUCCESS");
+        ret = move_door(false);
+        add_log(&safe_log, "LOCK", "", ret ? "FAILED:SERVO" : "SUCCESS");
         break;
 
     case IOCTL_SET_DOOR:
@@ -349,13 +282,9 @@ static long home_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
             ret = -EPERM;
             break;
         }
-        move_door(value);
-        add_log(&safe_log, value ? "DOOR_OPEN" : "DOOR_CLOSE", "", "SUCCESS");
-        break;
-
-    case IOCTL_SET_ALARM:
-        set_alarm(value);
-        add_log(&safe_log, value ? "ALARM_ON" : "ALARM_OFF", "", "SUCCESS");
+        ret = move_door(value);
+        add_log(&safe_log, value ? "DOOR_OPEN" : "DOOR_CLOSE", "",
+                ret ? "FAILED:SERVO" : "SUCCESS");
         break;
 
     case IOCTL_SET_LEDS:
@@ -364,15 +293,6 @@ static long home_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
         scnprintf(text, sizeof(text), "LED=%d%d%d%d", value & 1, (value >> 1) & 1,
                   (value >> 2) & 1, (value >> 3) & 1);
         add_log(&hw_log, "SET_LEDS", "", text);
-        break;
-
-    case IOCTL_READ_DHT:
-        ret = read_dht(&dht);
-        if (ret == 0)
-            scnprintf(text, sizeof(text), "%d%% %dC", dht.humidity, dht.temperature);
-        else
-            scnprintf(text, sizeof(text), "FAILED(%d)", ret);
-        add_log(&hw_log, "READ_DHT", "", text);
         break;
 
     case IOCTL_CLEAR_LOG:
@@ -389,9 +309,6 @@ static long home_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
     /* 把結果送回使用者程式 */
     if (cmd == IOCTL_CHECK_PWD || cmd == IOCTL_VAULT_UNLOCK) {
         if (copy_to_user(user, &req, sizeof(req)))
-            return -EFAULT;
-    } else if (cmd == IOCTL_READ_DHT && ret == 0) {
-        if (copy_to_user(user, &dht, sizeof(dht)))
             return -EFAULT;
     }
     return ret;
@@ -419,6 +336,10 @@ static int __init home_init(void)
 {
     int i, ret;
 
+    if (door_closed_us < 1000 || door_closed_us > 2000 ||
+        door_open_us < 1000 || door_open_us > 2000)
+        return -ERANGE;
+
     for (i = 0; i < 4; i++) {
         ret = gpio_request_one(led_gpios[i], GPIOF_OUT_INIT_LOW, "smart_home_led");
         if (ret) {
@@ -427,18 +348,15 @@ static int __init home_init(void)
         }
     }
 
-    if (gpio_request_one(servo_gpio, GPIOF_OUT_INIT_LOW, "smart_home_servo")) {
-        pr_warn("smart_home: servo disabled\n");
+    ret = gpio_is_valid(servo_gpio) && servo_gpio != 296 ?
+          gpio_request_one(servo_gpio, GPIOF_OUT_INIT_LOW, "smart_home_servo") : -EINVAL;
+    if (!ret && gpio_cansleep(servo_gpio)) {
+        gpio_free(servo_gpio);
+        ret = -EINVAL;
+    }
+    if (ret) {
+        pr_warn("smart_home: servo GPIO %d disabled (%d)\n", servo_gpio, ret);
         servo_gpio = -1;
-    }
-    if (gpio_request_one(buzzer_gpio, buzzer_active_low ? GPIOF_OUT_INIT_HIGH : GPIOF_OUT_INIT_LOW,
-                         "smart_home_buzzer")) {
-        pr_warn("smart_home: buzzer disabled\n");
-        buzzer_gpio = -1;
-    }
-    if (gpio_request_one(dht_gpio, GPIOF_IN, "smart_home_dht")) {
-        pr_warn("smart_home: DHT11 disabled\n");
-        dht_gpio = -1;
     }
 
     hrtimer_init(&servo_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
@@ -450,7 +368,8 @@ static int __init home_init(void)
         goto free_all;
 
     mutex_lock(&home_lock);
-    move_door(false);
+    if (close_on_load && servo_gpio >= 0)
+        move_door(false);
     add_log(&safe_log, "DRIVER_LOAD", "", "SUCCESS");
     mutex_unlock(&home_lock);
     pr_info("smart_home: loaded\n");
@@ -459,24 +378,19 @@ static int __init home_init(void)
 free_all:
     if (servo_gpio >= 0)
         gpio_free(servo_gpio);
-    if (buzzer_gpio >= 0)
-        gpio_free(buzzer_gpio);
-    if (dht_gpio >= 0)
-        gpio_free(dht_gpio);
 free_leds:
     while (--i >= 0)
         gpio_free(led_gpios[i]);
     return ret;
 }
 
-/* 卸載驅動：停止馬達與警報、關燈、歸還所有腳位 */
+/* 卸載驅動：停止馬達、關燈、歸還所有腳位 */
 static void __exit home_exit(void)
 {
     int i;
 
     misc_deregister(&home_device);
     hrtimer_cancel(&servo_timer);
-    set_alarm(false);
 
     for (i = 0; i < 4; i++) {
         gpio_set_value_cansleep(led_gpios[i], 0);
@@ -486,10 +400,6 @@ static void __exit home_exit(void)
         gpio_set_value(servo_gpio, 0);
         gpio_free(servo_gpio);
     }
-    if (buzzer_gpio >= 0)
-        gpio_free(buzzer_gpio);
-    if (dht_gpio >= 0)
-        gpio_free(dht_gpio);
     pr_info("smart_home: unloaded\n");
 }
 
@@ -498,4 +408,4 @@ module_exit(home_exit);
 
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("EMSL_2026f Group08");
-MODULE_DESCRIPTION("Alpha Smart Home: LEDs, door servo, buzzer, DHT11 and black box");
+MODULE_DESCRIPTION("Alpha Smart Home: LEDs, door servo and black box");
